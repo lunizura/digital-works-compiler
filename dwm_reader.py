@@ -108,6 +108,11 @@ class ParsedText:
     font_size: int = 7
 
 
+def _term_safe(s: str) -> str:
+    """Strip terminal control/escape chars from file-derived text."""
+    return "".join(c if (0x20 <= ord(c) != 0x7F) or c in "\n\t" else "?" for c in (s or ""))
+
+
 @dataclass
 class DWMDocument:
     """High-level decoded representation of a Digital Works (.dwm) document."""
@@ -134,7 +139,7 @@ class DWMDocument:
             comp_counts[c.delphi_class] = comp_counts.get(c.delphi_class, 0) + 1
         lines = [
             f"DWM Document (v0x{self.version:02X}, {self.byte_length} bytes)",
-            f"  Title      : {self.title or '(untitled)'}",
+            f"  Title      : {_term_safe(self.title) or '(untitled)'}",
             f"  Objects    : {self.object_count} ({len(self.classes)} classes)",
             f"  Components : {len(self.components)}",
             f"  Wires      : {len(self.wires)}",
@@ -248,6 +253,15 @@ class DWMReader:
         return items
 
     def _read_object(self) -> Optional[Dict[str, Any]]:
+        self._depth = getattr(self, '_depth', 0) + 1
+        try:
+            if self._depth > 200 or len(self.objects) > 1_000_000:
+                raise DWMFormatError('Object nesting/count cap exceeded (hostile .dwm?)')
+            return self._read_object_inner()
+        finally:
+            self._depth -= 1
+
+    def _read_object_inner(self) -> Optional[Dict[str, Any]]:
         marker = self._read_integer()
         if marker == 15:
             return None
@@ -643,5 +657,8 @@ def read_dwm(data: bytes, strict_eof: bool = True) -> DWMDocument:
 
 def read_dwm_file(file_path: str, strict_eof: bool = True) -> DWMDocument:
     """Convenience helper to read and parse a .dwm file from disk."""
+    import os
+    if os.path.getsize(file_path) > 64 * 1024 * 1024:
+        raise DWMFormatError("File exceeds 64 MiB cap")
     with open(file_path, "rb") as f:
         return read_dwm(f.read(), strict_eof=strict_eof)

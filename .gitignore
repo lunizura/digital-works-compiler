@@ -11,3 +11,10 @@ build/
 venv/
 .DS_Store
 Thumbs.db
+
+# Secrets / local env (audit L: prevent accidental commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key

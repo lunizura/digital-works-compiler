@@ -205,3 +205,5 @@ python -m pytest -v
 ## License
 
 Released under the [MIT License](LICENSE).
+
+> Unofficial, independent tool — not affiliated with or endorsed by Digital Works / the .dwm format's original authors. Format notes in `DWM_FORMAT.md` are interoperability documentation from observed files; reference seeds are sample circuits for testing. The MIT licence covers this code and documentation, not third-party trademarks.

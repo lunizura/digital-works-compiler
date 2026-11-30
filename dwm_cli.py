@@ -15,7 +15,7 @@ import sys
 from typing import List, Optional
 
 from dwm_builder import DWMBuilder
-from dwm_reader import read_dwm_file
+from dwm_reader import read_dwm_file, _term_safe
 from dwm_synth import compile_equations, format_truth_table
 
 
@@ -44,13 +44,13 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         for c in doc.components:
             pos = f"({c.x:.1f}, {c.y:.1f})" if c.x is not None and c.y is not None else "(graphic)"
             lbl = f" label={c.label!r}" if c.label else ""
-            print(f"  [sublist {c.sublist_index}] {c.delphi_class} at {pos}{lbl} ({len(c.pins)} pins)")
+            print(f"  [sublist {c.sublist_index}] {_term_safe(c.delphi_class)} at {pos}{lbl} ({len(c.pins)} pins)")
     return 0
 
 
 def _cmd_simulate(args: argparse.Namespace) -> int:
     circuit = DWMBuilder.load(args.file)
-    print(f"Truth table for {args.file} ({circuit.title}):")
+    print(f"Truth table for {args.file} ({_term_safe(circuit.title)}):")
     print(format_truth_table(circuit))
     return 0
 

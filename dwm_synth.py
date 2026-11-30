@@ -167,6 +167,8 @@ class _ExprParser:
 
 
 def _parse_expression(expr: str) -> _ExprNode:
+    if len(expr) > 10_000 or expr.count("(") > 200:
+        raise ValueError("Expression exceeds length/nesting cap")
     tokens = _tokenize_expr(expr)
     if not tokens:
         raise ValueError("Empty Boolean expression")
@@ -263,6 +265,8 @@ def minimize_truth_table(
         Minimized Sum-of-Products Boolean expression string (e.g. '(~A & B) | (A & ~B)').
     """
     n = len(inputs)
+    if n > 16:
+        raise ValueError('Quine-McCluskey input cap exceeded (max 16 variables)')
     expected = 1 << n
     if len(output_bits) != expected:
         raise ValueError(
