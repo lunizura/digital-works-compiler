@@ -506,10 +506,11 @@ Inside the `Pins` container of any logic gate:
 
 ### 2. `TInteractiveSwitch` (SPST Two-Terminal Switch, `VA 0x481254`)
 - Inherits from `TTextDevice` $\to$ `TDevice`.
-- **Pins**: Exactly 2 bidirectional switch terminal pins (Type = 3) at $dx = -15.0$ and $dx = +15.0$.
+- **Pins**: Exactly 2 bidirectional switch terminal pins (Type = 3) arranged vertically at $(dx = 0.0, dy = -15.0)$ and $(dx = 0.0, dy = +15.0)$.
 - **Fields following base `TDevice` layout**:
   1. `HasLabel`: `Boolean` (`0x08` or `0x09`).
-  2. `SwitchState`: `Boolean` (`0x08` = Open circuit, `0x09` = Closed circuit).
+  2. `SwitchMode`: `Integer` (`0x02 0x00` = Toggle, `0x02 0x01` = Push Button).
+  3. `SwitchState`: `Boolean` (`0x08` = Open circuit, `0x09` = Closed circuit).
 
 ### 3. `TClockDevice` (Square Wave Clock Generator, `VA 0x45ee58`)
 - Inherits from `TSeqInputDevice` $\to$ `THistoryDevice`.
@@ -517,14 +518,16 @@ Inside the `Pins` container of any logic gate:
 - **Fields following base `TDevice` layout**:
   1. `HasLabel`: `Boolean` (`0x08` or `0x09`).
   2. `HistoryEnabled`: `Boolean` (`0x08`).
-  3. `Frequency`: `Integer` (`vaInt16` or `vaInt32` tick half-period).
+  3. `Sequence`: `String` (`06 02 30 31` = `"01"` clock bit pattern).
+  4. `Frequency`: `Integer` (`vaInt16` or `vaInt32` tick half-period).
 
 ### 4. `TLEDDevice` (Logic Probe LED, `VA 0x45f6cc`)
 - Inherits from `TOutputDevice` $\to$ `THistoryDevice`.
 - **Pins**: Exactly 1 input pin at $(dx=0.0, dy=0.0)$ relative to anchor.
 - **Fields following base `TDevice` layout**:
   1. `HasLabel`: `Boolean` (`0x08` or `0x09`).
-  2. `LEDColor`: `Integer` (`vaInt32` Delphi `TColor`: `0x000000FF` = Red, `0x0000FF00` = Green).
+  2. `HistoryEnabled`: `Boolean` (`0x08`).
+  3. `LEDColor`: `Integer` (`vaInt16`/`vaInt32` Delphi `TColor`: `0x000000FF` = Red, `0x0000FF00` = Green).
 
 ### 5. `TLEDSegmentDevice` (7-Segment Display, `VA 0x45fecc`)
 - **Pins**: 7 input pins along bottom edge at $dy = +50.0$, spaced at $dx = [-15, -10, -5, 0, +5, +10, +15]$ for segments $a, b, c, d, e, f, g$.
