@@ -1,0 +1,110 @@
+"""
+dwm_cli.py — Command-Line Interface for Digital Works (.dwm) Circuit Compiler
+
+Usage:
+    dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --preview --truth-table
+    dwm-compile inspect circuit.dwm
+    dwm-compile simulate circuit.dwm
+    dwm-compile validate circuit.dwm
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from typing import List, Optional
+
+from dwm_builder import DWMBuilder
+from dwm_reader import read_dwm_file
+from dwm_synth import compile_equations, format_truth_table
+
+
+def _cmd_expr(args: argparse.Namespace) -> int:
+    circuit = compile_equations(args.equations, title=args.title)
+    issues = circuit.validate()
+    if args.preview:
+        print(circuit.preview())
+    if args.truth_table:
+        print(format_truth_table(circuit))
+    if args.output:
+        circuit.save(args.output)
+        print(f"Wrote {args.output} ({len(circuit.to_bytes())} bytes)")
+    if issues:
+        print(f"DRC warnings ({len(issues)}):", file=sys.stderr)
+        for msg in issues:
+            print(f"  - {msg}", file=sys.stderr)
+    return 0
+
+
+def _cmd_inspect(args: argparse.Namespace) -> int:
+    doc = read_dwm_file(args.file)
+    print(doc.summary())
+    if args.verbose:
+        print("\nComponents:")
+        for c in doc.components:
+            pos = f"({c.x:.1f}, {c.y:.1f})" if c.x is not None and c.y is not None else "(graphic)"
+            lbl = f" label={c.label!r}" if c.label else ""
+            print(f"  [sublist {c.sublist_index}] {c.delphi_class} at {pos}{lbl} ({len(c.pins)} pins)")
+    return 0
+
+
+def _cmd_simulate(args: argparse.Namespace) -> int:
+    circuit = DWMBuilder.load(args.file)
+    print(f"Truth table for {args.file} ({circuit.title}):")
+    print(format_truth_table(circuit))
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    doc = read_dwm_file(args.file, strict_eof=True)
+    circuit = DWMBuilder.load(args.file)
+    issues = circuit.validate()
+    print(doc.summary())
+    if not issues:
+        print("\nDRC: PASS (0 issues)")
+        return 0
+    print(f"\nDRC: {len(issues)} issue(s) found:")
+    for msg in issues:
+        print(f"  - {msg}")
+    return 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="dwm-compile",
+        description="Digital Works (.dwm) Circuit Compiler, Disassembler, and Simulator",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_expr = sub.add_parser("expr", help="Compile Boolean equations into a .dwm circuit")
+    p_expr.add_argument("equations", help="Boolean equations separated by ';' or newlines")
+    p_expr.add_argument("-o", "--output", help="Output .dwm file path")
+    p_expr.add_argument("-t", "--title", default="Synthesized Circuit", help="Circuit title")
+    p_expr.add_argument("--preview", action="store_true", help="Print ASCII schematic preview")
+    p_expr.add_argument("--truth-table", action="store_true", help="Print simulated truth table")
+    p_expr.set_defaults(func=_cmd_expr)
+
+    p_insp = sub.add_parser("inspect", help="Inspect a binary .dwm file")
+    p_insp.add_argument("file", help="Path to .dwm file")
+    p_insp.add_argument("-v", "--verbose", action="store_true", help="List every component")
+    p_insp.set_defaults(func=_cmd_inspect)
+
+    p_sim = sub.add_parser("simulate", help="Simulate a .dwm file and print its truth table")
+    p_sim.add_argument("file", help="Path to .dwm file")
+    p_sim.set_defaults(func=_cmd_simulate)
+
+    p_val = sub.add_parser("validate", help="Validate binary format & electrical DRC on a .dwm file")
+    p_val.add_argument("file", help="Path to .dwm file")
+    p_val.set_defaults(func=_cmd_validate)
+
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
