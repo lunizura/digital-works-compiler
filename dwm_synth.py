@@ -1,0 +1,903 @@
+"""
+dwm_synth.py — Logic Synthesizer, Quine-McCluskey Minimizer, Auto-Layout, and Simulator
+
+Zero-dependency higher-level compiler layer for digital-works-compiler:
+  - Boolean equation parser & DAG compiler with common subexpression sharing
+  - Exact Quine-McCluskey prime implicant minimizer for truth tables (with don't-cares)
+  - Layered topological schematic auto-layout with dedicated routing channels
+  - Combinational digital logic simulator and truth-table verifier
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
+
+from dwm_builder import Component, DWMBuilder, Pin, snap_to_grid
+
+__all__ = [
+    "compile_equations",
+    "compile_truth_table",
+    "minimize_truth_table",
+    "simulate_circuit",
+    "evaluate_truth_table",
+    "format_truth_table",
+]
+
+
+# ============================================================================
+# 1. Boolean Expression Tokenizer & Recursive-Descent Parser
+# ============================================================================
+
+_TOKEN_RE = re.compile(
+    r"""
+    (?P<WS>\s+)
+  | (?P<LPAREN>\()
+  | (?P<RPAREN>\))
+  | (?P<XNOR>~(?:\^)|\bXNOR\b)
+  | (?P<NAND>~&|\bNAND\b)
+  | (?P<NOR>~\||\bNOR\b)
+  | (?P<NOT>~|!|\bNOT\b)
+  | (?P<PRIME>')
+  | (?P<AND>&|\*|\bAND\b)
+  | (?P<XOR>\^|\bXOR\b)
+  | (?P<OR>\||\+|\bOR\b)
+  | (?P<CONST>[01]\b)
+  | (?P<IDENT>[A-Za-z_][A-Za-z0-9_]*)
+    """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class _ExprNode:
+    op: str  # 'CONST', 'VAR', 'NOT', 'AND', 'OR', 'NAND', 'NOR', 'XOR', 'XNOR'
+    value: Optional[Union[str, int]] = None
+    children: Tuple[_ExprNode, ...] = ()
+
+
+def _tokenize_expr(expr: str) -> List[Tuple[str, str]]:
+    tokens: List[Tuple[str, str]] = []
+    pos = 0
+    while pos < len(expr):
+        m = _TOKEN_RE.match(expr, pos)
+        if not m:
+            raise ValueError(
+                f"Unexpected character {expr[pos]!r} at position {pos} in expression {expr!r}"
+            )
+        kind = m.lastgroup
+        assert kind is not None
+        if kind != "WS":
+            tokens.append((kind, m.group()))
+        pos = m.end()
+    return tokens
+
+
+class _ExprParser:
+    """
+    Precedence (lowest to highest):
+      1. OR / NOR
+      2. XOR / XNOR
+      3. AND / NAND
+      4. Prefix NOT (~, !, NOT)
+      5. Postfix PRIME (')
+      6. Atoms: CONST (0, 1), IDENT, ( expr )
+    """
+
+    def __init__(self, tokens: List[Tuple[str, str]]) -> None:
+        self.tokens = tokens
+        self.pos = 0
+
+    def peek(self) -> Optional[Tuple[str, str]]:
+        return self.tokens[self.pos] if self.pos < len(self.tokens) else None
+
+    def consume(self, expected: Optional[str] = None) -> Tuple[str, str]:
+        tok = self.peek()
+        if tok is None:
+            raise ValueError(f"Unexpected end of expression (expected {expected})")
+        if expected is not None and tok[0] != expected:
+            raise ValueError(f"Expected {expected}, got {tok[0]} ({tok[1]!r})")
+        self.pos += 1
+        return tok
+
+    def parse(self) -> _ExprNode:
+        node = self.parse_or()
+        if self.peek() is not None:
+            raise ValueError(f"Unexpected trailing token {self.peek()!r}")
+        return node
+
+    def parse_or(self) -> _ExprNode:
+        left = self.parse_xor()
+        while (tok := self.peek()) is not None and tok[0] in ("OR", "NOR"):
+            op = self.consume()[0]
+            right = self.parse_xor()
+            left = _ExprNode(op=op, children=(left, right))
+        return left
+
+    def parse_xor(self) -> _ExprNode:
+        left = self.parse_and()
+        while (tok := self.peek()) is not None and tok[0] in ("XOR", "XNOR"):
+            op = self.consume()[0]
+            right = self.parse_and()
+            left = _ExprNode(op=op, children=(left, right))
+        return left
+
+    def parse_and(self) -> _ExprNode:
+        left = self.parse_unary()
+        while (tok := self.peek()) is not None and tok[0] in ("AND", "NAND"):
+            op = self.consume()[0]
+            right = self.parse_unary()
+            left = _ExprNode(op=op, children=(left, right))
+        return left
+
+    def parse_unary(self) -> _ExprNode:
+        tok = self.peek()
+        if tok is not None and tok[0] == "NOT":
+            self.consume("NOT")
+            operand = self.parse_unary()
+            return _ExprNode(op="NOT", children=(operand,))
+        return self.parse_postfix()
+
+    def parse_postfix(self) -> _ExprNode:
+        node = self.parse_atom()
+        while (tok := self.peek()) is not None and tok[0] == "PRIME":
+            self.consume("PRIME")
+            node = _ExprNode(op="NOT", children=(node,))
+        return node
+
+    def parse_atom(self) -> _ExprNode:
+        tok = self.peek()
+        if tok is None:
+            raise ValueError("Unexpected end of expression while expecting operand")
+        kind, val = tok
+        if kind == "LPAREN":
+            self.consume("LPAREN")
+            inner = self.parse_or()
+            self.consume("RPAREN")
+            return inner
+        if kind == "CONST":
+            self.consume("CONST")
+            return _ExprNode(op="CONST", value=int(val))
+        if kind == "IDENT":
+            self.consume("IDENT")
+            return _ExprNode(op="VAR", value=val)
+        raise ValueError(f"Unexpected token {kind} ({val!r}) where operand expected")
+
+
+def _parse_expression(expr: str) -> _ExprNode:
+    tokens = _tokenize_expr(expr)
+    if not tokens:
+        raise ValueError("Empty Boolean expression")
+    return _ExprParser(tokens).parse()
+
+
+def _flatten_associative(node: _ExprNode) -> _ExprNode:
+    """
+    Simplifies double negations, folds constants, and flattens associative
+    AND / OR chains so the synthesizer can use native 3- and 4-input gates.
+    """
+    if node.op in ("CONST", "VAR"):
+        return node
+
+    children = tuple(_flatten_associative(c) for c in node.children)
+
+    if node.op == "NOT":
+        c = children[0]
+        if c.op == "NOT":
+            return c.children[0]
+        if c.op == "CONST":
+            return _ExprNode(op="CONST", value=1 - int(c.value or 0))
+        return _ExprNode(op="NOT", children=(c,))
+
+    if node.op in ("AND", "OR"):
+        flat: List[_ExprNode] = []
+        for c in children:
+            if c.op == node.op:
+                flat.extend(c.children)
+            else:
+                flat.append(c)
+        # Deduplicate identical operands in commutative AND/OR
+        deduped: List[_ExprNode] = []
+        for item in flat:
+            if item not in deduped:
+                deduped.append(item)
+        if len(deduped) == 1:
+            return deduped[0]
+        return _ExprNode(op=node.op, children=tuple(deduped))
+
+    return _ExprNode(op=node.op, children=children)
+
+
+# ============================================================================
+# 2. Quine-McCluskey Exact Truth-Table Minimizer
+# ============================================================================
+
+
+def _combine_implicants(a: str, b: str) -> Optional[str]:
+    diffs = 0
+    out: List[str] = []
+    for ca, cb in zip(a, b):
+        if ca == cb:
+            out.append(ca)
+        elif ca != "-" and cb != "-":
+            diffs += 1
+            if diffs > 1:
+                return None
+            out.append("-")
+        else:
+            return None
+    return "".join(out) if diffs == 1 else None
+
+
+def _implicant_covers(imp: str, minterm: int, n_vars: int) -> bool:
+    bits = format(minterm, f"0{n_vars}b")
+    return all(ci == "-" or ci == cb for ci, cb in zip(imp, bits))
+
+
+def _implicant_to_expr(imp: str, var_names: Sequence[str]) -> str:
+    lits: List[str] = []
+    for ch, name in zip(imp, var_names):
+        if ch == "1":
+            lits.append(name)
+        elif ch == "0":
+            lits.append(f"~{name}")
+    if not lits:
+        return "1"
+    return " & ".join(lits)
+
+
+def minimize_truth_table(
+    inputs: Sequence[str],
+    output_bits: Sequence[Optional[int]],
+) -> str:
+    """
+    Minimizes a single-output Boolean truth table via Quine-McCluskey + exact cover.
+
+    Args:
+        inputs: Ordered list of input variable names (MSB first).
+        output_bits: Sequence of length 2**len(inputs) containing 0, 1, or None (don't-care).
+
+    Returns:
+        Minimized Sum-of-Products Boolean expression string (e.g. '(~A & B) | (A & ~B)').
+    """
+    n = len(inputs)
+    expected = 1 << n
+    if len(output_bits) != expected:
+        raise ValueError(
+            f"Expected {expected} truth-table rows for {n} inputs, got {len(output_bits)}"
+        )
+
+    minterms: List[int] = []
+    dont_cares: List[int] = []
+    for idx, val in enumerate(output_bits):
+        if val is None or val == "X" or val == "x" or val == "-":
+            dont_cares.append(idx)
+        elif int(val) == 1:
+            minterms.append(idx)
+        elif int(val) == 0:
+            pass
+        else:
+            raise ValueError(f"Invalid truth-table output value {val!r} at row {idx}")
+
+    if not minterms:
+        return "0"
+    if len(minterms) + len(dont_cares) == expected:
+        return "1"
+
+    # Step 1: Iterative tabular combination to find all Prime Implicants
+    current: Set[str] = {format(m, f"0{n}b") for m in minterms + dont_cares}
+    prime_implicants: Set[str] = set()
+
+    while current:
+        groups: Dict[int, List[str]] = {}
+        for term in current:
+            groups.setdefault(term.count("1"), []).append(term)
+
+        next_gen: Set[str] = set()
+        used: Set[str] = set()
+        for ones in sorted(groups.keys()):
+            if ones + 1 not in groups:
+                continue
+            for a in groups[ones]:
+                for b in groups[ones + 1]:
+                    merged = _combine_implicants(a, b)
+                    if merged is not None:
+                        next_gen.add(merged)
+                        used.add(a)
+                        used.add(b)
+
+        prime_implicants.update(current - used)
+        current = next_gen
+
+    # Keep only prime implicants that cover at least one required minterm
+    pi_list = sorted(prime_implicants)
+    pi_covers: Dict[str, Set[int]] = {
+        pi: {m for m in minterms if _implicant_covers(pi, m, n)}
+        for pi in pi_list
+    }
+    pi_covers = {pi: cov for pi, cov in pi_covers.items() if cov}
+
+    # Step 2: Select Essential Prime Implicants
+    selected: List[str] = []
+    uncovered: Set[int] = set(minterms)
+
+    while uncovered:
+        # Check for essential prime implicants
+        essential: Set[str] = set()
+        for m in uncovered:
+            covering = [pi for pi, cov in pi_covers.items() if m in cov]
+            if len(covering) == 1:
+                essential.add(covering[0])
+
+        if essential:
+            for pi in sorted(essential):
+                selected.append(pi)
+                uncovered -= pi_covers[pi]
+                pi_covers.pop(pi, None)
+            continue
+
+        # Branch-and-bound / greedy minimum-literal cover on remaining cyclic core
+        remaining_pis = [
+            (pi, cov & uncovered) for pi, cov in pi_covers.items() if cov & uncovered
+        ]
+        if len(remaining_pis) <= 14:
+            # Exact minimum-term, minimum-literal search for small cyclic cores
+            best_combo: Optional[Tuple[str, ...]] = None
+            best_cost: Tuple[int, int] = (10**9, 10**9)
+
+            def _search(rem: Set[int], idx: int, chosen: List[str]) -> None:
+                nonlocal best_combo, best_cost
+                cur_cost = (len(chosen), sum(sum(c != "-" for c in p) for p in chosen))
+                if cur_cost >= best_cost:
+                    return
+                if not rem:
+                    best_cost = cur_cost
+                    best_combo = tuple(chosen)
+                    return
+                if idx >= len(remaining_pis):
+                    return
+                # Pick the uncovered minterm covered by fewest PIs (MRV heuristic)
+                target = min(
+                    rem,
+                    key=lambda m: sum(1 for pi, cov in remaining_pis[idx:] if m in cov),
+                )
+                candidates = [
+                    (pi, cov) for pi, cov in remaining_pis[idx:] if target in cov
+                ]
+                candidates.sort(key=lambda item: (-len(item[1] & rem), sum(c != "-" for c in item[0])))
+                for pi, cov in candidates:
+                    chosen.append(pi)
+                    _search(rem - cov, idx, chosen)
+                    chosen.pop()
+
+            _search(set(uncovered), 0, [])
+            if best_combo is not None:
+                selected.extend(best_combo)
+                uncovered.clear()
+                break
+
+        # Greedy fallback for very large cyclic cores
+        best_pi, best_cov = max(
+            remaining_pis,
+            key=lambda item: (len(item[1]), -sum(c != "-" for c in item[0])),
+        )
+        selected.append(best_pi)
+        uncovered -= best_cov
+        pi_covers.pop(best_pi, None)
+
+    terms = [_implicant_to_expr(pi, inputs) for pi in selected]
+    if len(terms) == 1:
+        return terms[0]
+    return " | ".join(f"({t})" if " & " in t else t for t in terms)
+
+
+# ============================================================================
+# 3. DAG Gate Netlist Lowering + Automatic Layered Layout & Track Routing
+# ============================================================================
+
+
+@dataclass
+class _DAGNode:
+    node_id: int
+    kind: str  # 'INPUT', 'SUPPLY', 'GROUND', 'LED', or GATE_CONFIGS key
+    label: str
+    sources: Tuple[int, ...] = ()
+    layer: int = 0
+    order: int = 0
+
+
+def _lower_to_dag(
+    equations: Sequence[Tuple[str, _ExprNode]],
+    input_order: Optional[Sequence[str]] = None,
+    output_names: Optional[Sequence[str]] = None,
+) -> List[_DAGNode]:
+    """Lowers parsed Boolean equations into a deduplicated gate DAG."""
+    nodes: List[_DAGNode] = []
+    memo: Dict[Tuple[str, Tuple[int, ...]], int] = {}
+    var_to_node: Dict[str, int] = {}
+
+    def add_node(kind: str, label: str = "", sources: Tuple[int, ...] = ()) -> int:
+        if kind not in ("INPUT", "LED", "SUPPLY", "GROUND"):
+            key = (kind, sources)
+            if key in memo:
+                return memo[key]
+        nid = len(nodes)
+        nodes.append(_DAGNode(node_id=nid, kind=kind, label=label, sources=sources))
+        if kind not in ("INPUT", "LED", "SUPPLY", "GROUND"):
+            memo[(kind, sources)] = nid
+        return nid
+
+    # Discover all free input variables (referenced on RHS before/without being LHS)
+    lhs_set = {lhs for lhs, _ in equations}
+    discovered_inputs: List[str] = []
+
+    def _collect_vars(e: _ExprNode) -> None:
+        if e.op == "VAR":
+            name = str(e.value)
+            if name not in lhs_set and name not in discovered_inputs:
+                discovered_inputs.append(name)
+        for ch in e.children:
+            _collect_vars(ch)
+
+    for _lhs, rhs in equations:
+        _collect_vars(rhs)
+
+    ordered_inputs = list(input_order) if input_order is not None else discovered_inputs
+    for name in discovered_inputs:
+        if name not in ordered_inputs:
+            ordered_inputs.append(name)
+
+    for inp_name in ordered_inputs:
+        var_to_node[inp_name] = add_node("INPUT", label=inp_name)
+
+    def _emit_balanced_nary(base_op: str, child_ids: List[int]) -> int:
+        """Maps an N-input associative AND/OR list onto native 2/3/4-input gates."""
+        if len(child_ids) == 1:
+            return child_ids[0]
+        if len(child_ids) == 2:
+            return add_node(base_op, sources=tuple(child_ids))
+        if len(child_ids) == 3:
+            return add_node(f"{base_op}3", sources=tuple(child_ids))
+        if len(child_ids) == 4:
+            return add_node(f"{base_op}4", sources=tuple(child_ids))
+        # Balanced chunking into groups of up to 4
+        next_level: List[int] = []
+        for i in range(0, len(child_ids), 4):
+            chunk = child_ids[i : i + 4]
+            next_level.append(_emit_balanced_nary(base_op, chunk))
+        return _emit_balanced_nary(base_op, next_level)
+
+    def _compile_expr(e: _ExprNode) -> int:
+        if e.op == "CONST":
+            return add_node("SUPPLY" if e.value == 1 else "GROUND")
+        if e.op == "VAR":
+            name = str(e.value)
+            if name not in var_to_node:
+                var_to_node[name] = add_node("INPUT", label=name)
+            return var_to_node[name]
+        if e.op == "NOT":
+            cid = _compile_expr(e.children[0])
+            return add_node("NOT", sources=(cid,))
+        if e.op in ("AND", "OR"):
+            cids = [_compile_expr(c) for c in e.children]
+            return _emit_balanced_nary(e.op, cids)
+        if e.op in ("NAND", "NOR", "XOR", "XNOR"):
+            cids = [_compile_expr(c) for c in e.children]
+            if len(cids) == 2:
+                return add_node(e.op, sources=tuple(cids))
+            if e.op in ("NAND", "NOR") and len(cids) in (3, 4):
+                return add_node(f"{e.op}{len(cids)}", sources=tuple(cids))
+            # Fold left for chained XOR/XNOR
+            acc = cids[0]
+            for nxt in cids[1:]:
+                acc = add_node(e.op, sources=(acc, nxt))
+            return acc
+        raise ValueError(f"Unsupported AST operator: {e.op!r}")
+
+    for lhs, rhs in equations:
+        var_to_node[lhs] = _compile_expr(rhs)
+
+    # Determine which LHS variables become top-level LEDs
+    if output_names is not None:
+        final_outputs = list(output_names)
+    else:
+        final_outputs = [lhs for lhs, _ in equations if not lhs.startswith("_")]
+
+    for out_name in final_outputs:
+        if out_name not in var_to_node:
+            raise ValueError(f"Requested output {out_name!r} was not defined")
+        add_node("LED", label=out_name, sources=(var_to_node[out_name],))
+
+    return nodes
+
+
+def _build_layout_circuit(
+    nodes: List[_DAGNode],
+    title: str,
+    col_spacing: float = 150.0,
+    row_spacing: float = 70.0,
+    margin_x: float = 90.0,
+    margin_y: float = 80.0,
+) -> DWMBuilder:
+    """
+    Places DAG nodes in clean topological layers with barycenter crossing minimization
+    and routes wires using dedicated per-net vertical tracks to prevent overlap.
+    """
+    # 1. Assign topological layers (inputs/constants=0, gates=1+max(pred), LEDs=max+1)
+    for n in nodes:
+        if n.kind in ("INPUT", "SUPPLY", "GROUND"):
+            n.layer = 0
+        elif n.kind != "LED":
+            n.layer = 1 + max((nodes[s].layer for s in n.sources), default=0)
+
+    max_gate_layer = max((n.layer for n in nodes if n.kind != "LED"), default=0)
+    led_layer = max_gate_layer + 1
+    for n in nodes:
+        if n.kind == "LED":
+            n.layer = led_layer
+
+    # 2. Group by layer and run barycenter ordering to minimize wire crossings
+    layers: Dict[int, List[_DAGNode]] = {}
+    for n in nodes:
+        layers.setdefault(n.layer, []).append(n)
+
+    for layer_idx in sorted(layers.keys()):
+        for pos, n in enumerate(layers[layer_idx]):
+            n.order = pos
+
+    for _sweep in range(2):
+        for layer_idx in sorted(layers.keys())[1:]:
+            layer_nodes = layers[layer_idx]
+            layer_nodes.sort(
+                key=lambda n: (
+                    sum(nodes[s].order for s in n.sources) / len(n.sources)
+                    if n.sources
+                    else n.order,
+                    n.node_id,
+                )
+            )
+            for pos, n in enumerate(layer_nodes):
+                n.order = pos
+
+    # 3. Place components on 5 px grid, centering shorter layers vertically
+    max_rows = max((len(v) for v in layers.values()), default=1)
+    total_height = (max_rows - 1) * row_spacing
+
+    builder = DWMBuilder(title=title)
+    node_to_comp: Dict[int, Component] = {}
+
+    for layer_idx in sorted(layers.keys()):
+        layer_nodes = layers[layer_idx]
+        x = snap_to_grid(margin_x + layer_idx * col_spacing)
+        layer_h = (len(layer_nodes) - 1) * row_spacing
+        y_offset = snap_to_grid(margin_y + (total_height - layer_h) / 2.0)
+
+        for idx, n in enumerate(layer_nodes):
+            y = snap_to_grid(y_offset + idx * row_spacing)
+            if n.kind == "INPUT":
+                comp = builder.add_input(x, y, label=n.label)
+            elif n.kind == "SUPPLY":
+                comp = builder.add_supply(x, y, label=n.label)
+            elif n.kind == "GROUND":
+                comp = builder.add_ground(x, y, label=n.label)
+            elif n.kind == "LED":
+                comp = builder.add_led(x, y, label=n.label)
+            else:
+                comp = builder.add_gate(n.kind, x, y, label=n.label)
+            node_to_comp[n.node_id] = comp
+
+    # 4. Route nets with dedicated vertical tracks per source net in each inter-column gap
+    gap_tracks: Dict[int, Dict[int, float]] = {}  # dest_layer -> {src_node_id: track_x}
+    # Compute obstacle Y corridor (above all components) for long skip-layer wires
+    top_corridor_y = snap_to_grid(max(20.0, margin_y - 40.0))
+    corridor_slot = 0
+
+    for n in nodes:
+        if not n.sources:
+            continue
+        dst_comp = node_to_comp[n.node_id]
+        input_pin_names = [
+            p.name for p in dst_comp.ordered_pins() if p.pin_type == "input"
+        ]
+        # Match top-to-bottom pin naming (in1, in2, ...) for readability
+        input_pin_names_top_down = list(reversed(input_pin_names))
+
+        for pin_name, src_id in zip(input_pin_names_top_down, n.sources):
+            src_comp = node_to_comp[src_id]
+            src_pin = src_comp.pins["out"]
+            dst_pin = dst_comp.pins[pin_name]
+
+            src_layer = nodes[src_id].layer
+            dst_layer = n.layer
+
+            if src_pin.y == dst_pin.y and dst_layer == src_layer + 1:
+                builder.connect(src_pin, dst_pin)
+                continue
+
+            # Assign a dedicated vertical track X just left of dst_comp
+            tracks = gap_tracks.setdefault(dst_layer, {})
+            if src_id not in tracks:
+                track_idx = len(tracks)
+                # Place tracks between src column right edge and dst column left edge
+                base_x = snap_to_grid(dst_pin.x - 20.0 - track_idx * 10.0)
+                min_x = snap_to_grid(src_pin.x + 15.0)
+                tracks[src_id] = max(min_x, base_x)
+            track_x = tracks[src_id]
+
+            if dst_layer > src_layer + 1:
+                # Skip-layer wire: route cleanly via top corridor to avoid slicing gates
+                src_exit_x = snap_to_grid(src_pin.x + 15.0 + (corridor_slot % 5) * 10.0)
+                bus_y = snap_to_grid(max(15.0, top_corridor_y - (corridor_slot // 2) * 10.0))
+                corridor_slot += 1
+                waypoints = [
+                    (src_exit_x, src_pin.y),
+                    (src_exit_x, bus_y),
+                    (track_x, bus_y),
+                    (track_x, dst_pin.y),
+                ]
+                builder.connect(src_pin, dst_pin, waypoints=waypoints)
+            else:
+                waypoints = [(track_x, src_pin.y), (track_x, dst_pin.y)]
+                builder.connect(src_pin, dst_pin, waypoints=waypoints)
+
+    return builder
+
+
+def compile_equations(
+    equations: Union[str, Sequence[str]],
+    title: str = "Synthesized Circuit",
+    inputs: Optional[Sequence[str]] = None,
+    outputs: Optional[Sequence[str]] = None,
+) -> DWMBuilder:
+    """
+    Compiles one or more Boolean equations into a DRC-clean, auto-laid-out DWMBuilder.
+
+    Example:
+        circuit = compile_equations('''
+            SUM  = A ^ B ^ CIN
+            COUT = (A & B) | (CIN & (A ^ B))
+        ''', title="Full Adder")
+    """
+    raw_lines: List[str] = []
+    if isinstance(equations, str):
+        for chunk in re.split(r"[;\r\n]+", equations):
+            stripped = re.sub(r"(#|//).*$", "", chunk).strip()
+            if stripped:
+                raw_lines.append(stripped)
+    else:
+        for item in equations:
+            stripped = re.sub(r"(#|//).*$", "", str(item)).strip()
+            if stripped:
+                raw_lines.append(stripped)
+
+    if not raw_lines:
+        raise ValueError("No equations provided")
+
+    parsed_eqs: List[Tuple[str, _ExprNode]] = []
+    for line in raw_lines:
+        if "=" not in line:
+            raise ValueError(f"Equation must contain '=': {line!r}")
+        lhs, rhs = line.split("=", 1)
+        lhs = lhs.strip()
+        rhs = rhs.strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", lhs):
+            raise ValueError(f"Invalid output signal name: {lhs!r}")
+        ast = _flatten_associative(_parse_expression(rhs))
+        parsed_eqs.append((lhs, ast))
+
+    dag = _lower_to_dag(parsed_eqs, input_order=inputs, output_names=outputs)
+    return _build_layout_circuit(dag, title=title)
+
+
+def compile_truth_table(
+    inputs: Sequence[str],
+    outputs: Dict[str, Sequence[Optional[int]]],
+    title: str = "Truth Table Circuit",
+) -> DWMBuilder:
+    """
+    Minimizes each output column via Quine-McCluskey and synthesizes an
+    auto-laid-out Digital Works circuit.
+    """
+    if not inputs:
+        raise ValueError("At least one input variable is required")
+    if not outputs:
+        raise ValueError("At least one output column is required")
+
+    eq_lines: List[str] = []
+    for out_name, bits in outputs.items():
+        expr = minimize_truth_table(inputs, bits)
+        eq_lines.append(f"{out_name} = {expr}")
+
+    return compile_equations(
+        eq_lines,
+        title=title,
+        inputs=list(inputs),
+        outputs=list(outputs.keys()),
+    )
+
+
+# ============================================================================
+# 4. Built-In Combinational Digital Logic Simulator
+# ============================================================================
+
+
+def _eval_gate(comp_type: str, values: List[int]) -> int:
+    if comp_type == "NOT":
+        return 1 - values[0]
+    if comp_type in ("AND", "AND3", "AND4"):
+        return 1 if all(v == 1 for v in values) else 0
+    if comp_type in ("OR", "OR3", "OR4"):
+        return 1 if any(v == 1 for v in values) else 0
+    if comp_type in ("NAND", "NAND3", "NAND4"):
+        return 0 if all(v == 1 for v in values) else 1
+    if comp_type in ("NOR", "NOR3", "NOR4"):
+        return 0 if any(v == 1 for v in values) else 1
+    if comp_type == "XOR":
+        acc = 0
+        for v in values:
+            acc ^= v
+        return acc
+    if comp_type == "XNOR":
+        acc = 0
+        for v in values:
+            acc ^= v
+        return 1 - acc
+    raise ValueError(f"Unsupported gate type for combinational simulation: {comp_type!r}")
+
+
+def _component_label_map(
+    components: Sequence[Component], prefix: str
+) -> List[Tuple[str, Component]]:
+    """Assigns deterministic unique signal names to unlabeled INPUT/LED components."""
+    out: List[Tuple[str, Component]] = []
+    used: Set[str] = set()
+    for idx, comp in enumerate(components, 1):
+        name = comp.label.strip() if comp.label else f"{prefix}{idx}"
+        base = name
+        suffix = 2
+        while name in used:
+            name = f"{base}_{suffix}"
+            suffix += 1
+        used.add(name)
+        out.append((name, comp))
+    return out
+
+
+def simulate_circuit(
+    builder: DWMBuilder,
+    input_values: Dict[str, int],
+) -> Dict[str, int]:
+    """
+    Simulates a combinational DWMBuilder circuit for one set of input values.
+
+    Args:
+        builder: The DWMBuilder circuit to evaluate.
+        input_values: Mapping of input label -> 0 or 1.
+
+    Returns:
+        Mapping of output LED label -> evaluated bit (0 or 1).
+    """
+    inputs = _component_label_map(
+        [c for c in builder.components if c.comp_type == "INPUT"], "IN"
+    )
+    leds = _component_label_map(
+        [c for c in builder.components if c.comp_type == "LED"], "OUT"
+    )
+
+    # Map each input pin -> driving output pin
+    driver_of_pin: Dict[int, Pin] = {}
+    for w in builder.wires:
+        if isinstance(w.source_pin, Pin) and isinstance(w.dest_pin, Pin):
+            sp, dp = w.source_pin, w.dest_pin
+            if sp.pin_type == "input" and dp.pin_type == "output":
+                sp, dp = dp, sp
+            driver_of_pin[id(dp)] = sp
+
+    pin_vals: Dict[int, int] = {}
+
+    # Seed INPUT / SUPPLY / GROUND outputs
+    for name, comp in inputs:
+        if name not in input_values:
+            raise KeyError(f"Missing simulation value for input {name!r}")
+        pin_vals[id(comp.pins["out"])] = 1 if input_values[name] else 0
+
+    for comp in builder.components:
+        if comp.comp_type == "SUPPLY":
+            pin_vals[id(comp.pins["out"])] = 1
+        elif comp.comp_type == "GROUND":
+            pin_vals[id(comp.pins["out"])] = 0
+
+    # Iteratively evaluate combinational gates until fixed point
+    gate_comps = [
+        c
+        for c in builder.components
+        if c.comp_type not in ("INPUT", "LED", "SUPPLY", "GROUND", "CLOCK", "NUMERIC", "SEVEN_SEG")
+    ]
+    remaining = list(gate_comps)
+    for _ in range(len(gate_comps) + 2):
+        if not remaining:
+            break
+        progressed = False
+        next_remaining: List[Component] = []
+        for comp in remaining:
+            in_pins = [p for p in comp.pins.values() if p.pin_type == "input"]
+            vals: List[int] = []
+            ready = True
+            for p in in_pins:
+                drv = driver_of_pin.get(id(p))
+                if drv is None or id(drv) not in pin_vals:
+                    ready = False
+                    break
+                vals.append(pin_vals[id(drv)])
+            if ready:
+                if comp.comp_type == "TRISTATE":
+                    en_drv = driver_of_pin.get(id(comp.pins["enable"]))
+                    in_drv = driver_of_pin.get(id(comp.pins["in"]))
+                    assert en_drv is not None and in_drv is not None
+                    pin_vals[id(comp.pins["out"])] = (
+                        pin_vals[id(in_drv)] if pin_vals[id(en_drv)] else 0
+                    )
+                else:
+                    pin_vals[id(comp.pins["out"])] = _eval_gate(comp.comp_type, vals)
+                progressed = True
+            else:
+                next_remaining.append(comp)
+        remaining = next_remaining
+        if not progressed:
+            break
+
+    if remaining:
+        unresolved = ", ".join(repr(c) for c in remaining[:5])
+        raise ValueError(
+            f"Unable to evaluate {len(remaining)} gate(s) — floating input or combinational cycle: {unresolved}"
+        )
+
+    result: Dict[str, int] = {}
+    for name, comp in leds:
+        drv = driver_of_pin.get(id(comp.pins["in"]))
+        if drv is None or id(drv) not in pin_vals:
+            raise ValueError(f"Output LED {name!r} is undriven")
+        result[name] = pin_vals[id(drv)]
+    return result
+
+
+def evaluate_truth_table(
+    builder: DWMBuilder,
+) -> Tuple[List[str], List[str], List[Dict[str, int]]]:
+    """Evaluates all 2**N input combinations and returns (input_names, output_names, rows)."""
+    inputs = _component_label_map(
+        [c for c in builder.components if c.comp_type == "INPUT"], "IN"
+    )
+    leds = _component_label_map(
+        [c for c in builder.components if c.comp_type == "LED"], "OUT"
+    )
+    in_names = [name for name, _ in inputs]
+    out_names = [name for name, _ in leds]
+
+    rows: List[Dict[str, int]] = []
+    for combo in itertools.product((0, 1), repeat=len(in_names)):
+        assignment = dict(zip(in_names, combo))
+        outputs = simulate_circuit(builder, assignment)
+        rows.append({**assignment, **outputs})
+    return in_names, out_names, rows
+
+
+def format_truth_table(builder: DWMBuilder) -> str:
+    """Formats the circuit's truth table as a clean Markdown/ASCII table."""
+    in_names, out_names, rows = evaluate_truth_table(builder)
+    cols = in_names + out_names
+    widths = {c: max(len(c), 1) for c in cols}
+
+    def fmt_row(vals: Dict[str, Union[int, str]]) -> str:
+        left = " | ".join(f"{str(vals[c]):>{widths[c]}}" for c in in_names)
+        right = " | ".join(f"{str(vals[c]):>{widths[c]}}" for c in out_names)
+        return f"| {left} || {right} |"
+
+    header = fmt_row({c: c for c in cols})
+    sep_l = "-+-".join("-" * widths[c] for c in in_names)
+    sep_r = "-+-".join("-" * widths[c] for c in out_names)
+    sep = f"|-{sep_l}-++-{sep_r}-|"
+    body = [fmt_row(r) for r in rows]
+    return "\n".join([header, sep] + body)
