@@ -5,27 +5,26 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
-A zero-dependency Python compiler and reverse-engineered binary specification for generating native **Digital Works 3.0** (`.dwm`) schematic files directly from Python code.
+A zero-dependency Python compiler, binary reader, Boolean synthesizer, logic simulator, and reverse-engineered specification for **Digital Works 3.04** (`.dwm`) schematic files.
 
 ## Why I Built This
 
-Digital Works is widely used for digital logic coursework and lab assignments, but its native `.dwm` file format is an undocumented proprietary binary stream. Manually clicking, dragging, and wiring larger circuits (multiplexers, adders, flip-flops, or truth-table implementations) inside the GUI is tedious and error-prone.
+Digital Works is widely used for digital logic coursework and lab assignments, but its native `.dwm` file format is an undocumented Borland Delphi VCL binary stream. Manually dragging gates and wiring larger circuits (adders, multiplexers, decoders, K-map truth tables) inside the GUI is tedious and error-prone.
 
-I wanted a way to describe digital logic circuits cleanly in Python, preview their layout in the terminal, and compile them straight into authentic `.dwm` files that open directly in Digital Works—without relying on GUI macros or screenshots.
+This toolkit lets you describe circuits in Python, Boolean equations, or truth tables, automatically minimize and lay them out, simulate their truth tables to verify correctness, and compile them straight into authentic `.dwm` binary files—or inspect and simulate existing `.dwm` files from the CLI.
 
 ## Features
 
-- **Pure-Python `.dwm` Binary Serializer (`dwm_builder.py`)** — Emits Borland Delphi VCL `TWriter` / `TSerializeWriter` object-graph streams (`04 dd c4 22 00` magic header) with typed value tokens, dynamic integer compaction, IEEE-754 float coordinates, and pointer deduplication.
-- **Component Placement & Pin Geometry** — Supports Interactive Inputs (`TInteractiveInput`), LEDs (`TLEDDevice`), and logic gates (`AND`, `OR`, `NOT`, `NAND`, `NOR`, `XOR`) with exact anchor-to-pin coordinate resolution.
-- **Orthogonal Manhattan Wire Router** — Routes collinear, L-shaped (`HV` / `VH`), and Z-shaped channel wires with strictly horizontal/vertical 90° segments and zero diagonal lines.
-- **Terminal ASCII Schematic Previewer** — Renders placed components, wire tracks (`-`, `|`, `+`), and a component manifest directly in the terminal via `preview()`.
-- **Complete Format Specification (`DWM_FORMAT.md`)** — 1,092-line byte-level specification derived from 20 authentic Digital Works reference circuit files in `reference_seeds/`.
+- **Authentic `.dwm` Binary Serializer (`dwm_builder.py`)** — Emits Borland Delphi VCL `TWriter` / `TSerializeWriter` streams (`04 dd c4 22 00`) with exact 6-sublist canvas partitioning (logic/texts, tags, inputs, outputs, `TSolder` joints, `TWire` segments), native `HasLabel` / `TGraphicText` label serialization, and automatic 3-way `TSolder` fan-out decomposition.
+- **Full 20+ Component Catalog** — Supports `NOT` (exact asymmetric `-20/+30` geometry), 2/3/4-input `AND`, `OR`, `NAND`, `NOR`, `XOR`, `XNOR`, `DFF`, `TRISTATE`, `INPUT`, `CLOCK`, `SUPPLY`, `GROUND`, `SWITCH`, `LED`, `SEVEN_SEG` (4x4 pins), `NUMERIC` (4-bit hex display), and canvas `TextAnnotation`.
+- **Exact Binary Reader (`dwm_reader.py`)** — Parses Digital Works 2.0 (`0x14`), 3.0 (`0x1E`), and 3.04 (`0x22`) binary streams to strict EOF across all 20 reference seeds (including 25,510-object circuits) with `DWMBuilder.load()` / `from_bytes()` round-trip support.
+- **Boolean Synthesizer, Quine-McCluskey Minimizer & Auto-Layout (`dwm_synth.py`)** — Compiles Boolean equations (with common subexpression sharing and native 3/4-input gate folding) or truth tables (with don't-cares via exact Quine-McCluskey minimization) into layered, track-routed, DRC-clean circuits.
+- **Built-in Combinational Simulator & DRC Validator** — Evaluate circuits in Python (`simulate()`, `truth_table()`, `format_truth_table()`) and catch short circuits, multi-driver contention, floating inputs, and off-grid geometry via `validate()`.
+- **CLI (`dwm_cli.py` / `dwm-compile`)** — Compile expressions, disassemble `.dwm` files, simulate truth tables, and run DRC checks from the terminal.
 
 ## Installation
 
 Requires Python 3.10+ with **zero external runtime dependencies**.
-
-You can either copy `dwm_builder.py` directly into your project or install in editable mode:
 
 ```bash
 git clone https://github.com/lunizura/digital-works-compiler.git
@@ -35,20 +34,56 @@ pip install -e .
 
 ## Quick Start
 
+### 1. Compile Directly From Boolean Equations
+
+```python
+from dwm_builder import DWMBuilder
+from dwm_synth import format_truth_table
+
+circuit = DWMBuilder.from_equations(
+    """
+    SUM  = A ^ B ^ CIN
+    COUT = (A & B) | (CIN & (A ^ B))
+    """,
+    title="Full Adder",
+)
+
+assert circuit.validate() == []
+print(format_truth_table(circuit))
+circuit.save("full_adder.dwm")
+```
+
+### 2. Synthesize From a Truth Table (Quine-McCluskey Minimization)
+
 ```python
 from dwm_builder import DWMBuilder
 
-# Build a Half Adder circuit
+circuit = DWMBuilder.from_truth_table(
+    inputs=["A", "B", "C"],
+    outputs={
+        "MAJ": [0, 0, 0, 1, 0, 1, 1, 1],
+        "ODD": [0, 1, 1, 0, 1, 0, 0, 1],
+    },
+    title="Majority & Parity",
+)
+circuit.save("majority_parity.dwm")
+```
+
+### 3. Manual Schematic Construction
+
+```python
+from dwm_builder import DWMBuilder, CL_GREEN
+
 circuit = DWMBuilder(title="Half Adder")
 
-a = circuit.add_input(50, 100, label="A")
-b = circuit.add_input(50, 200, label="B")
+a = circuit.add_input(80, 100, label="A")
+b = circuit.add_input(80, 200, label="B")
 
-xor_gate = circuit.add_gate("XOR", 200, 120)
-and_gate = circuit.add_gate("AND", 200, 220)
+xor_gate = circuit.add_gate("XOR", 220, 120)
+and_gate = circuit.add_gate("AND", 220, 220)
 
-sum_led = circuit.add_led(350, 120, label="SUM")
-carry_led = circuit.add_led(350, 220, label="CARRY")
+sum_led = circuit.add_led(360, 120, label="SUM", color=CL_GREEN)
+carry_led = circuit.add_led(360, 220, label="CARRY")
 
 circuit.connect(a.pins["out"], xor_gate.pins["in1"])
 circuit.connect(b.pins["out"], xor_gate.pins["in2"])
@@ -61,87 +96,42 @@ print(circuit.preview())
 circuit.save("half_adder.dwm")
 ```
 
-Example `preview()` output:
+### 4. CLI Usage
 
-```text
-=== Circuit: Half Adder (6 components, 6 wires) ===
-    [INPUT:A]+
-             +----------
-             |              [XOR]------------------[LED:SUM]
-             +----------
-             |
-             |
-             |
-             |
-             |
-    [INPUT:B]+
-             +----------
-             |              [AND]------------------[LED:CARRY]
-             +----------
-Components:
-  [1] INPUT 'A' at (50.0, 100.0)
-  [2] INPUT 'B' at (50.0, 200.0)
-  [3] XOR at (200.0, 120.0)
-  [4] AND at (200.0, 220.0)
-  [5] LED 'SUM' at (350.0, 120.0)
-  [6] LED 'CARRY' at (350.0, 220.0)
+```bash
+dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --preview --truth-table
+dwm-compile inspect half_adder.dwm -v
+dwm-compile simulate half_adder.dwm
+dwm-compile validate half_adder.dwm
 ```
-
-## API Overview
-
-| Method | Description |
-|---|---|
-| `DWMBuilder(title="Circuit")` | Create a new circuit canvas |
-| `add_input(x, y, label="")` | Place an Interactive Input (`TInteractiveInput`, pin `out`) |
-| `add_led(x, y, label="")` | Place an LED probe (`TLEDDevice`, pin `in`) |
-| `add_gate(gate_type, x, y, label="")` | Place `AND`, `OR`, `NAND`, `NOR`, `XOR` (`in1`, `in2`, `out`) or `NOT` (`in`, `out`) |
-| `connect(source_pin, dest_pin, route_type=None)` | Route an orthogonal Manhattan wire (`None` for Z-channel, `"HV"`, or `"VH"`) |
-| `preview()` | Render an ASCII grid preview of components and wires |
-| `to_bytes()` | Compile and return the raw `.dwm` binary payload |
-| `save(file_path)` | Compile and write the `.dwm` file to disk |
 
 ## Repository Structure
 
 ```text
 .
-├── dwm_builder.py                # Core Python compiler, router, previewer, and VCL serializer
-├── DWM_FORMAT.md                 # Full reverse-engineered Digital Works .dwm binary specification
+├── dwm_builder.py                # Core VCL serializer, component catalog, TSolder router, DRC validator
+├── dwm_reader.py                 # Full Borland Delphi VCL binary reader (v0x14 / v0x1E / v0x22)
+├── dwm_synth.py                  # Boolean compiler, Quine-McCluskey minimizer, auto-layout, simulator
+├── dwm_cli.py                    # CLI entry point (dwm-compile)
+├── DWM_FORMAT.md                 # Reverse-engineered Digital Works 3.04 .dwm binary specification
 ├── test_builder.py               # Standalone & pytest verification suite (43 tests)
 ├── tests/
 │   ├── conftest.py               # Shared test fixtures
 │   ├── test_e2e.py               # 4-tier E2E test suite (135 tests)
-│   └── test_tier5_adversarial.py # White-box adversarial stress tests (48 tests)
+│   ├── test_tier5_adversarial.py # White-box adversarial stress tests (48 tests)
+│   └── test_v2_upgrades.py       # Reader, TSolder, DRC, synthesizer, simulator, and CLI tests
 ├── reference_seeds/              # 20 authentic .dwm calibration files
-├── pyproject.toml                # Package & pytest metadata
+├── pyproject.toml                # Package, CLI entry point, pytest & ruff config
 ├── .github/workflows/ci.yml      # GitHub Actions CI across Python 3.10–3.13
 └── LICENSE                       # MIT License
 ```
 
 ## Running Tests
 
-Run the standalone verification runner (no pytest required):
-
 ```bash
 python test_builder.py
-```
-
-Or run the full 226-test suite with `pytest`:
-
-```bash
 python -m pytest -v
 ```
-
-## Binary Format Documentation
-
-See [`DWM_FORMAT.md`](DWM_FORMAT.md) for the complete `.dwm` format specification, including:
-- Magic header (`04 dd c4 22 00`) & canonical preamble property list
-- Delphi VCL `TValueType` tokens and integer compaction rules
-- `TSerializeWriter` object-graph markers (`0x02 0x00`, `0x02 0x01`, `0x02 0x02`, `0x02 0x0F`)
-- Component class hierarchy, anchor geometry, pin offsets, and wire vertex records
-
-## Note
-
-This project was built with AI assistance for the tedious and complex reverse-engineering of the proprietary binary format, specification documentation, and test verification suite.
 
 ## License
 

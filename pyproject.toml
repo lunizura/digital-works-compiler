@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "digital-works-compiler"
-version = "0.1.0"
-description = "Reverse-engineered Digital Works (.dwm) binary specification and zero-dependency Python circuit compiler"
+version = "0.2.0"
+description = "Reverse-engineered Digital Works (.dwm) binary specification, reader, synthesizer, simulator, and zero-dependency Python circuit compiler"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -43,8 +43,11 @@ Homepage = "https://github.com/lunizura/digital-works-compiler"
 Repository = "https://github.com/lunizura/digital-works-compiler"
 Issues = "https://github.com/lunizura/digital-works-compiler/issues"
 
+[project.scripts]
+dwm-compile = "dwm_cli:main"
+
 [tool.setuptools]
-py-modules = ["dwm_builder"]
+py-modules = ["dwm_builder", "dwm_reader", "dwm_synth", "dwm_cli"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "test_builder.py"]
