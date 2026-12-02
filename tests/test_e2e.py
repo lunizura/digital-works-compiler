@@ -269,9 +269,9 @@ class TestTier1PinCoordinates:
     def test_not_pin_coordinates(self):
         builder = DWMBuilder()
         comp = builder.add_gate("NOT", 200.0, 100.0)
-        assert comp.pins["in"].x == 175.0
+        assert comp.pins["in"].x == 180.0
         assert comp.pins["in"].y == 100.0
-        assert comp.pins["out"].x == 225.0
+        assert comp.pins["out"].x == 230.0
         assert comp.pins["out"].y == 100.0
 
     def test_xor_pin_coordinates(self):
@@ -601,9 +601,9 @@ class TestTier2PinCoordinateBoundaries:
     def test_pin_coordinates_negative_anchor(self):
         builder = DWMBuilder()
         comp = builder.add_gate("NOT", -100.0, -50.0)
-        assert comp.pins["in"].x == -125.0
+        assert comp.pins["in"].x == -120.0
         assert comp.pins["in"].y == -50.0
-        assert comp.pins["out"].x == -75.0
+        assert comp.pins["out"].x == -70.0
         assert comp.pins["out"].y == -50.0
 
     def test_pin_coordinates_fractional_precision(self):
@@ -1235,8 +1235,8 @@ class TestTier4RealWorldApplications:
         assert len(builder.wires) == 8
 
         not_comp = [c for c in builder.components if c.comp_type == "NOT"][0]
-        assert not_comp.pins["in"].x == 135.0 and not_comp.pins["in"].y == 300.0
-        assert not_comp.pins["out"].x == 185.0 and not_comp.pins["out"].y == 300.0
+        assert not_comp.pins["in"].x == 140.0 and not_comp.pins["in"].y == 300.0
+        assert not_comp.pins["out"].x == 190.0 and not_comp.pins["out"].y == 300.0
 
         for w in builder.wires:
             assert_manhattan_routing_invariants(w)

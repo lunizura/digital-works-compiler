@@ -624,8 +624,14 @@ class DelphiVCLParser:
             record["wire_state"] = self.read_integer()
             record["source_pin"] = self.parse_object()
             record["dest_pin"] = self.parse_object()
+        elif cls_name == "TSolder":
+            raw_coords = self.read_exact(8)
+            record["coords"] = struct.unpack("<ff", raw_coords)
+            record["wire1"] = self.parse_object()
+            record["wire2"] = self.parse_object()
+            record["wire3"] = self.parse_object()
         elif cls_name in (
-            "T2AndGate", "T2OrGate", "T2NandGate", "T2NorGate", "T2XorGate",
+            "T2AndGate", "T2OrGate", "T2NandGate", "T2NorGate", "T2XorGate", "T2XnorGate",
             "TNotGate", "TInteractiveInput", "TLEDDevice"
         ):
             record["has_graphic_list"] = self.read_boolean()
@@ -636,11 +642,17 @@ class DelphiVCLParser:
             record["anchor"] = struct.unpack("<ff", raw_coords)
             if cls_name == "TInteractiveInput":
                 record["has_label"] = self.read_boolean()
+                if record["has_label"]:
+                    record["label_align"] = self.read_integer()
+                    record["label_obj"] = self.parse_object()
                 record["history_enabled"] = self.read_boolean()
                 record["switch_state"] = self.read_boolean()
                 record["input_mode"] = self.read_integer()
             elif cls_name == "TLEDDevice":
                 record["has_label"] = self.read_boolean()
+                if record["has_label"]:
+                    record["label_align"] = self.read_integer()
+                    record["label_obj"] = self.parse_object()
                 record["history_enabled"] = self.read_boolean()
                 record["led_color"] = self.read_integer()
         else:
@@ -819,18 +831,21 @@ class TestTier5AdversarialSerialization:
         parser = DelphiVCLParser(data)
         res = parser.parse_full_stream()
 
-        comps = res["root"]["components_list"]["inner"]["items"]
-        assert len(comps) == 3
+        # Authentic 6-sublist placement: inputs in sublist2, outputs in sublist3, gates in sublist0
+        inputs = res["root"]["sublist2"]["inner"]["items"]
+        outputs = res["root"]["sublist3"]["inner"]["items"]
+        gates = [c for c in res["root"]["components_list"]["inner"]["items"] if c.get("class") == "T2AndGate"]
+        assert len(inputs) == 1 and len(outputs) == 1 and len(gates) == 1
 
-        c0_anchor = comps[0]["anchor"]
+        c0_anchor = inputs[0]["anchor"]
         assert abs(c0_anchor[0] - (-999999.0)) < 1.0
         assert abs(c0_anchor[1] - (-888888.0)) < 1.0
 
-        c1_anchor = comps[1]["anchor"]
+        c1_anchor = outputs[0]["anchor"]
         assert abs(c1_anchor[0] - (1000000.0)) < 1.0
         assert abs(c1_anchor[1] - (2000000.0)) < 1.0
 
-        c2_anchor = comps[2]["anchor"]
+        c2_anchor = gates[0]["anchor"]
         assert abs(c2_anchor[0] - 12.34567) < 1e-4
         assert abs(c2_anchor[1] - 98.76543) < 1e-4
 
@@ -967,5 +982,7 @@ class TestTier5AdversarialSerialization:
 
         wires_list = res["root"]["wires_list"]["inner"]["items"]
         assert len(wires_list) == 0
-        comps_list = res["root"]["components_list"]["inner"]["items"]
-        assert len(comps_list) == 3
+        # Authentic Digital Works sub-list partitioning: gate in sublist0, input in sublist2, LED in sublist3
+        assert len(res["root"]["components_list"]["inner"]["items"]) == 1
+        assert len(res["root"]["sublist2"]["inner"]["items"]) == 1
+        assert len(res["root"]["sublist3"]["inner"]["items"]) == 1

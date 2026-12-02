@@ -331,10 +331,10 @@ class TestComponentPlacementAndGeometry:
         p_in = gate.pins["in"]
         p_out = gate.pins["out"]
 
-        assert (p_in.x, p_in.y) == (175.0, 150.0)
-        assert (p_out.x, p_out.y) == (225.0, 150.0)
+        assert (p_in.x, p_in.y) == (180.0, 150.0)
+        assert (p_out.x, p_out.y) == (230.0, 150.0)
 
-        # 50px body span invariant (DWM_FORMAT.md §6.2)
+        # 50px body span invariant (DWM_FORMAT.md §6.2: dx_in=-20, dx_out=+30)
         assert p_out.x - p_in.x == 50.0
         assert p_in.y == p_out.y == 150.0
         assert p_in.pin_type == "input"
@@ -342,7 +342,7 @@ class TestComponentPlacementAndGeometry:
 
     def test_invalid_gate_type_raises_value_error(self) -> None:
         b = DWMBuilder()
-        for invalid_type in ["BUFFER", "INV", "XNOR", "", "   ", "UNKNOWN"]:
+        for invalid_type in ["BUFFER", "INV", "MUX", "", "   ", "UNKNOWN"]:
             try:
                 b.add_gate(invalid_type, 100.0, 100.0)
                 assert False, f"Expected ValueError for invalid gate type {invalid_type!r}"
