@@ -1,0 +1,8 @@
+include README.md LICENSE DWM_FORMAT.md PUBLISHING.md pyproject.toml
+include test_builder.py
+recursive-include tests *.py
+recursive-include reference_seeds *.dwm
+recursive-include examples *.md *.txt *.dwm
+global-exclude *.py[cod]
+global-exclude __pycache__
+prune .github

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "digital-works-compiler"
 version = "0.2.0"
 description = "Reverse-engineered Digital Works (.dwm) binary specification, reader, synthesizer, simulator, and zero-dependency Python circuit compiler"
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [
     { name = "Muhammad Izzul Islam" }
@@ -25,8 +26,10 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Education",
-    "License :: OSI Approved :: MIT License",
+    "Environment :: Console",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -36,12 +39,14 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=7.0", "build>=1.2", "twine>=5.0"]
 
 [project.urls]
 Homepage = "https://github.com/lunizura/digital-works-compiler"
 Repository = "https://github.com/lunizura/digital-works-compiler"
 Issues = "https://github.com/lunizura/digital-works-compiler/issues"
+Documentation = "https://github.com/lunizura/digital-works-compiler/blob/main/DWM_FORMAT.md"
+Changelog = "https://github.com/lunizura/digital-works-compiler/releases"
 
 [project.scripts]
 dwm-compile = "dwm_cli:main"
