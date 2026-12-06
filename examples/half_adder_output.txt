@@ -1,0 +1,27 @@
+=== Circuit: Half Adder (6 components, 6 wires) ===
+                    +---
+    [INPUT:A]-------+       [XOR]------------------[LED:SUM]
+                  +-+---
+                  | |
+                  | |
+                  | |
+                  | |
+                  | |
+                  | +---
+    [INPUT:B]-----+         [AND]------------------[LED:CARRY]
+                  +-----
+Components:
+  [1] INPUT 'A' at (90.0, 80.0)
+  [2] INPUT 'B' at (90.0, 150.0)
+  [3] XOR at (240.0, 80.0)
+  [4] AND at (240.0, 150.0)
+  [5] LED 'SUM' at (390.0, 80.0)
+  [6] LED 'CARRY' at (390.0, 150.0)
+
+| A | B || SUM | CARRY |
+|---+---++-----+-------|
+| 0 | 0 ||   0 |     0 |
+| 0 | 1 ||   1 |     0 |
+| 1 | 0 ||   1 |     0 |
+| 1 | 1 ||   0 |     1 |
+Wrote examples/half_adder.dwm (2153 bytes)
