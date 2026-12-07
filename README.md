@@ -26,11 +26,24 @@ This toolkit lets you describe circuits in Python, Boolean equations, or truth t
 
 Requires Python 3.10+ with **zero external runtime dependencies**.
 
+Install directly from source with pip:
+
+```bash
+pip install git+https://github.com/lunizura/digital-works-compiler
+```
+
+Or clone the repository and install in editable mode:
+
 ```bash
 git clone https://github.com/lunizura/digital-works-compiler.git
 cd digital-works-compiler
 pip install -e .
 ```
+
+Either way this provides the `dwm-compile` command. A PyPI release is still
+pending: the `digital-works-compiler` name appeared to be available on PyPI
+when checked in December 2026, but that does not reserve the name, so install
+from source as above until a PyPI release is announced here.
 
 ## Quick Start
 
@@ -105,6 +118,61 @@ dwm-compile simulate half_adder.dwm
 dwm-compile validate half_adder.dwm
 ```
 
+## Worked Example: Half Adder
+
+The [`examples/`](examples/) directory contains a complete worked example.
+The input, [`examples/half_adder_equations.txt`](examples/half_adder_equations.txt),
+is two Boolean equations:
+
+```text
+SUM = A ^ B; CARRY = A & B
+```
+
+Compile it from the repository root:
+
+```bash
+dwm-compile expr "SUM = A ^ B; CARRY = A & B" -t "Half Adder" -o examples/half_adder.dwm --preview --truth-table
+```
+
+The exact output of that command (also saved in
+[`examples/half_adder_output.txt`](examples/half_adder_output.txt)) is:
+
+```text
+=== Circuit: Half Adder (6 components, 6 wires) ===
+                    +---
+    [INPUT:A]-------+       [XOR]------------------[LED:SUM]
+                  +-+---
+                  | |
+                  | |
+                  | |
+                  | |
+                  | |
+                  | +---
+    [INPUT:B]-----+         [AND]------------------[LED:CARRY]
+                  +-----
+Components:
+  [1] INPUT 'A' at (90.0, 80.0)
+  [2] INPUT 'B' at (90.0, 150.0)
+  [3] XOR at (240.0, 80.0)
+  [4] AND at (240.0, 150.0)
+  [5] LED 'SUM' at (390.0, 80.0)
+  [6] LED 'CARRY' at (390.0, 150.0)
+
+| A | B || SUM | CARRY |
+|---+---++-----+-------|
+| 0 | 0 ||   0 |     0 |
+| 0 | 1 ||   1 |     0 |
+| 1 | 0 ||   1 |     0 |
+| 1 | 1 ||   0 |     1 |
+Wrote examples/half_adder.dwm (2153 bytes)
+```
+
+The generated schematic is committed as
+[`examples/half_adder.dwm`](examples/half_adder.dwm) (2,153 bytes), ready to
+open in Digital Works. It passes `dwm-compile validate
+examples/half_adder.dwm` with `DRC: PASS (0 issues)`. See
+[`examples/README.md`](examples/README.md) for details.
+
 ## Repository Structure
 
 ```text
@@ -121,6 +189,7 @@ dwm-compile validate half_adder.dwm
 │   ├── test_tier5_adversarial.py # White-box adversarial stress tests (48 tests)
 │   └── test_v2_upgrades.py       # Reader, TSolder, DRC, synthesizer, simulator, and CLI tests
 ├── reference_seeds/              # 20 authentic .dwm calibration files
+├── examples/                     # Worked half-adder example: input, generated .dwm, exact output
 ├── pyproject.toml                # Package, CLI entry point, pytest & ruff config
 ├── .github/workflows/ci.yml      # GitHub Actions CI across Python 3.10–3.13
 └── LICENSE                       # MIT License
