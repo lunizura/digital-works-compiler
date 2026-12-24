@@ -413,3 +413,10 @@ class TestEquationOrder:
     def test_output_sharing_a_declared_input_name(self) -> None:
         c = compile_truth_table(["A", "B"], {"A": [1, 1, 0, 0], "Z": [0, 0, 1, 1]})
         assert c.simulate({"A": 1, "B": 0}) == {"A": 0, "Z": 1}
+
+
+def test_dff_reset_and_set_pins_match_digital_works_parts() -> None:
+    """Digital Works' own 74HC175 and 4-bit register wire reset to the dx=-20 pin."""
+    dff = DWMBuilder().add_gate("DFF", 100.0, 100.0)
+    assert (dff.pins["reset"].x, dff.pins["reset"].y) == (80.0, 120.0)
+    assert (dff.pins["set"].x, dff.pins["set"].y) == (90.0, 120.0)

@@ -185,8 +185,9 @@ GATE_CONFIGS: Dict[str, Dict[str, Any]] = {
             ("q_bar", "output", 30.0, 10.0),
             ("d", "input", -30.0, -10.0),
             ("clk", "input", -30.0, 0.0),
-            ("set", "input", -20.0, 20.0),
-            ("reset", "input", -10.0, 20.0),
+            # Active-high; 74HC175 and 4-bit register parts wire their reset to dx=-20
+            ("reset", "input", -20.0, 20.0),
+            ("set", "input", -10.0, 20.0),
         ],
     },
     "TRISTATE": {
