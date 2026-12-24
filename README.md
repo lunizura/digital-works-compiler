@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/lunizura/digital-works-compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/lunizura/digital-works-compiler/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/lunizura/digital-works-compiler/blob/main/LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
 **Ask an AI for a logic circuit, get a file that opens in Digital Works.**
@@ -16,7 +16,7 @@ dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --truth-table
 
 ## Use it with AI
 
-**Coding agents** (Claude Code, Cursor, Codex, and others): point them at [`AGENTS.md`](AGENTS.md), which covers equations, flip-flops, layout, and checks.
+**Coding agents** (Claude Code, Cursor, Codex, and others): point them at [`AGENTS.md`](https://github.com/lunizura/digital-works-compiler/blob/main/AGENTS.md), which covers equations, flip-flops, layout, and checks.
 
 **Chat apps that support MCP** (such as Claude Desktop): install the package, then add this server to the app's MCP configuration:
 
@@ -37,12 +37,12 @@ Then ask, for example: *"Make a 2-to-4 decoder with enable for Digital Works."* 
 
 | File | What it is |
 | --- | --- |
-| [`traffic_light_3way.dwm`](examples/traffic_light_3way.dwm) | Three-way traffic light with 4 D flip-flops. Tutorial: [English](docs/tutorial-traffic-light.md), [Bahasa Indonesia](docs/tutorial-lampu-lalu-lintas.md) |
-| [`cpu_4bit_sap1.dwm`](examples/cpu_4bit_sap1.dwm) | 4-bit CPU with a shared bus, ALU, program ROM, and 7-segment output |
-| [`counter_2bit.py`](examples/counter_2bit.py) | Clocked 2-bit counter written with the Python API |
-| [`half_adder.dwm`](examples/half_adder.dwm) | Half adder generated from two equations |
+| [`traffic_light_3way.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/traffic_light_3way.dwm) | Three-way traffic light with 4 D flip-flops. Tutorial: [English](https://github.com/lunizura/digital-works-compiler/blob/main/docs/tutorial-traffic-light.md), [Bahasa Indonesia](https://github.com/lunizura/digital-works-compiler/blob/main/docs/tutorial-lampu-lalu-lintas.md) |
+| [`cpu_4bit_sap1.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/cpu_4bit_sap1.dwm) | 4-bit CPU with a shared bus, ALU, program ROM, and 7-segment output |
+| [`counter_2bit.py`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/counter_2bit.py) | Clocked 2-bit counter written with the Python API |
+| [`half_adder.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder.dwm) | Half adder generated from two equations |
 
-See [`examples/README.md`](examples/README.md) for details and known limits.
+See [`examples/README.md`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/README.md) for details and known limits.
 
 ## Why I Built This
 
@@ -154,8 +154,8 @@ dwm-compile validate half_adder.dwm
 
 ## Worked Example: Half Adder
 
-The [`examples/`](examples/) directory contains a complete worked example.
-The input, [`examples/half_adder_equations.txt`](examples/half_adder_equations.txt),
+The [`examples/`](https://github.com/lunizura/digital-works-compiler/tree/main/examples) directory contains a complete worked example.
+The input, [`examples/half_adder_equations.txt`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder_equations.txt),
 is two Boolean equations:
 
 ```text
@@ -169,7 +169,7 @@ dwm-compile expr "SUM = A ^ B; CARRY = A & B" -t "Half Adder" -o examples/half_a
 ```
 
 The exact output of that command (also saved in
-[`examples/half_adder_output.txt`](examples/half_adder_output.txt)) is:
+[`examples/half_adder_output.txt`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder_output.txt)) is:
 
 ```text
 === Circuit: Half Adder (6 components, 6 wires) ===
@@ -202,10 +202,10 @@ Wrote examples/half_adder.dwm (2153 bytes)
 ```
 
 The generated schematic is committed as
-[`examples/half_adder.dwm`](examples/half_adder.dwm) (2,153 bytes), ready to
+[`examples/half_adder.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder.dwm) (2,153 bytes), ready to
 open in Digital Works. It passes `dwm-compile validate
 examples/half_adder.dwm` with `DRC: PASS (0 issues)`. See
-[`examples/README.md`](examples/README.md) for details.
+[`examples/README.md`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/README.md) for details.
 
 ## Repository Structure
 
@@ -242,6 +242,6 @@ python -m pytest -v
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](https://github.com/lunizura/digital-works-compiler/blob/main/LICENSE).
 
 > Unofficial, independent tool — not affiliated with or endorsed by Digital Works / the .dwm format's original authors. Format notes in `DWM_FORMAT.md` are interoperability documentation from observed files; reference seeds are sample circuits for testing. The MIT licence covers this code and documentation, not third-party trademarks.
