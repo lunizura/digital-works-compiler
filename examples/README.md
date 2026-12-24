@@ -1,5 +1,30 @@
 # Examples
 
+## Traffic light
+
+[`traffic_light_3way.dwm`](traffic_light_3way.dwm) is a three-way junction driven
+by a 12-state counter of 4 D flip-flops. The labels are in Indonesian: *jalan* is
+road, and `m`, `k`, `h` are red, yellow, and green. How it works:
+[English](../docs/tutorial-traffic-light.md), [Bahasa Indonesia](../docs/tutorial-lampu-lalu-lintas.md).
+
+## 4-bit CPU
+
+[`cpu_4bit_sap1.dwm`](cpu_4bit_sap1.dwm) is a small CPU in the style of SAP-1. Its
+ROM program adds 1 repeatedly and shows 1, 2, 3 on the display. Known limits:
+
+- The first pass after power-on shows 0, because the first instruction is missed.
+  The count is right from the second pass, 32 clock ticks later.
+- `HLT` lights its LED but does not stop the clock, so the program repeats. Open
+  the switch next to the clock to stop it.
+- Some wires run close to or over other parts.
+
+## 2-bit counter
+
+[`counter_2bit.py`](counter_2bit.py) builds [`counter_2bit.dwm`](counter_2bit.dwm).
+Start here to write clocked circuits in Python.
+
+The automated tests run all three from their wiring, gate by gate.
+
 ## Half adder (worked example)
 
 [`half_adder_equations.txt`](half_adder_equations.txt) is the input: two

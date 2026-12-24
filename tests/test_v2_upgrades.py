@@ -109,7 +109,7 @@ class TestSolderFanOutAndSublists:
     def test_canonical_six_sublist_partitioning_and_labels(self) -> None:
         b = DWMBuilder("SublistCheck")
         a = b.add_input(80.0, 100.0, label="A")
-        clk = b.add_clock(80.0, 160.0, label="CLK", frequency=100)
+        clk = b.add_clock(80.0, 160.0, label="CLK")
         g = b.add_gate("AND", 220.0, 120.0, label="U1")
         led = b.add_led(360.0, 120.0, label="OUT", color=CL_GREEN)
         b.add_text(100.0, 40.0, "Header Note")
@@ -137,7 +137,7 @@ class TestSolderFanOutAndSublists:
     def test_expanded_component_catalog_serialization(self) -> None:
         b = DWMBuilder("AllComponents")
         b.add_input(80.0, 80.0, label="IN1", switch_state=True, push_button=True)
-        b.add_clock(80.0, 140.0, label="CLK", frequency=500, sequence="01")
+        b.add_clock(80.0, 140.0, label="CLK", color=CL_RED, sequence="01")
         b.add_supply(80.0, 200.0, label="VCC")
         b.add_ground(80.0, 260.0, label="GND")
         b.add_switch(80.0, 320.0, label="SW1", closed=True)
@@ -333,8 +333,7 @@ class TestSevenSegmentFormat:
     @pytest.mark.parametrize("flag", [False, True])
     def test_trailing_boolean_is_written_and_round_trips(self, flag: bool) -> None:
         b = DWMBuilder("Seg")
-        seg = b.add_seven_segment(100.0, 100.0, color=CL_GREEN)
-        seg.properties["segment_flag"] = flag
+        b.add_seven_segment(100.0, 100.0, color=CL_GREEN, active_high=flag)
         raw = b.to_bytes()
 
         # HasLabel, HistoryEnabled, vaInt32 clGreen, then the extra Boolean
@@ -342,7 +341,7 @@ class TestSevenSegmentFormat:
         assert raw.count(tail) == 1
 
         comp = read_dwm(raw, strict_eof=True).components[0]
-        assert comp.properties["segment_flag"] is flag
+        assert comp.properties["active_high"] is flag
         assert DWMBuilder.from_bytes(raw).to_bytes() == raw
 
 
@@ -367,14 +366,27 @@ class TestLossyLoad:
         b.save(str(out), allow_lossy=True)
         read_dwm(out.read_bytes(), strict_eof=True)
 
-    def test_net_that_cannot_be_represented_is_reported(self) -> None:
-        b = DWMBuilder("Bus")
-        tri = b.add_gate("TRISTATE", 100.0, 100.0)
-        for y in (60.0, 140.0):
-            b.connect(tri.pins["out"], b.add_led(240.0, y).pins["in"])
+    def test_net_with_two_outputs_is_reported(self) -> None:
+        b = DWMBuilder("Short")
+        a1, a2 = b.add_input(60.0, 60.0), b.add_input(60.0, 140.0)
+        led = b.add_led(240.0, 100.0)
+        for dst in (led, b.add_led(240.0, 180.0)):
+            b.connect(a1.pins["out"], dst.pins["in"])
+        b.connect(a1.pins["out"], a2.pins["out"])
         with pytest.warns(UserWarning):
             reloaded = DWMBuilder.from_bytes(b.to_bytes())
-        assert any("net at solder" in m for m in reloaded.load_losses)
+        assert any("2 drivers" in m for m in reloaded.load_losses)
+
+    def test_tristate_bus_round_trips_but_is_not_simulated(self) -> None:
+        b = DWMBuilder("Bus")
+        t1, t2 = (b.add_gate("TRISTATE", 100.0, y) for y in (60.0, 140.0))
+        led = b.add_led(240.0, 100.0)
+        b.connect(t1.pins["out"], t2.pins["out"], waypoints=[(180.0, 60.0), (180.0, 140.0)])
+        b.connect(t1.pins["out"], led.pins["in"], waypoints=[(180.0, 60.0), (180.0, 100.0)])
+        reloaded = DWMBuilder.from_bytes(b.to_bytes())
+        assert reloaded.load_losses == [] and len(reloaded.wires) == 2
+        with pytest.raises(ValueError, match="bus shared"):
+            reloaded.simulate({})
 
     def test_complete_load_has_no_losses(self) -> None:
         b = DWMBuilder.load(str(SEEDS_DIR / "circuit_xor_equality.dwm"))
@@ -413,3 +425,10 @@ class TestEquationOrder:
     def test_output_sharing_a_declared_input_name(self) -> None:
         c = compile_truth_table(["A", "B"], {"A": [1, 1, 0, 0], "Z": [0, 0, 1, 1]})
         assert c.simulate({"A": 1, "B": 0}) == {"A": 0, "Z": 1}
+
+
+def test_dff_reset_and_set_pins_match_digital_works_parts() -> None:
+    """Digital Works' own 74HC175 and 4-bit register wire reset to the dx=-20 pin."""
+    dff = DWMBuilder().add_gate("DFF", 100.0, 100.0)
+    assert (dff.pins["reset"].x, dff.pins["reset"].y) == (80.0, 120.0)
+    assert (dff.pins["set"].x, dff.pins["set"].y) == (90.0, 120.0)

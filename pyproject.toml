@@ -21,6 +21,8 @@ keywords = [
     "reverse-engineering",
     "delphi-vcl",
     "eda",
+    "mcp",
+    "ai-agents",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -50,9 +52,10 @@ Changelog = "https://github.com/lunizura/digital-works-compiler/releases"
 
 [project.scripts]
 dwm-compile = "dwm_cli:main"
+dwm-mcp = "dwm_mcp:main"
 
 [tool.setuptools]
-py-modules = ["dwm_builder", "dwm_reader", "dwm_synth", "dwm_cli"]
+py-modules = ["dwm_builder", "dwm_reader", "dwm_synth", "dwm_cli", "dwm_mcp"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "test_builder.py"]

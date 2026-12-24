@@ -2,10 +2,47 @@
 
 [![CI](https://github.com/lunizura/digital-works-compiler/actions/workflows/ci.yml/badge.svg)](https://github.com/lunizura/digital-works-compiler/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/lunizura/digital-works-compiler/blob/main/LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#installation)
 
-A zero-dependency Python compiler, binary reader, Boolean synthesizer, logic simulator, and reverse-engineered specification for **Digital Works 3.04** (`.dwm`) schematic files.
+**Ask an AI for a logic circuit, get a file that opens in Digital Works.**
+
+Digital Works 3.04 is a closed-source logic simulator used in digital logic courses. This project documents its `.dwm` file format and gives Python scripts, the command line, and AI assistants a way to create, check, and read those files. No dependencies.
+
+```bash
+pip install git+https://github.com/lunizura/digital-works-compiler
+dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --truth-table
+```
+
+## Use it with AI
+
+**Coding agents** (Claude Code, Cursor, Codex, and others): point them at [`AGENTS.md`](https://github.com/lunizura/digital-works-compiler/blob/main/AGENTS.md), which covers equations, flip-flops, layout, and checks.
+
+**Chat apps that support MCP** (such as Claude Desktop): install the package, then add this server to the app's MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "digital-works": {
+      "command": "dwm-mcp",
+      "env": { "DWM_OUTPUT_DIR": "C:/Users/you/Documents/Circuits" }
+    }
+  }
+}
+```
+
+Then ask, for example: *"Make a 2-to-4 decoder with enable for Digital Works."* The assistant creates the file in that folder and gets its truth table back to check. The server only writes `.dwm` files inside `DWM_OUTPUT_DIR` and never replaces one unless told to. It handles combinational logic; circuits with flip-flops need the Python API.
+
+## Examples
+
+| File | What it is |
+| --- | --- |
+| [`traffic_light_3way.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/traffic_light_3way.dwm) | Three-way traffic light with 4 D flip-flops. Tutorial: [English](https://github.com/lunizura/digital-works-compiler/blob/main/docs/tutorial-traffic-light.md), [Bahasa Indonesia](https://github.com/lunizura/digital-works-compiler/blob/main/docs/tutorial-lampu-lalu-lintas.md) |
+| [`cpu_4bit_sap1.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/cpu_4bit_sap1.dwm) | 4-bit CPU with a shared bus, ALU, program ROM, and 7-segment output |
+| [`counter_2bit.py`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/counter_2bit.py) | Clocked 2-bit counter written with the Python API |
+| [`half_adder.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder.dwm) | Half adder generated from two equations |
+
+See [`examples/README.md`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/README.md) for details and known limits.
 
 ## Why I Built This
 
@@ -40,10 +77,7 @@ cd digital-works-compiler
 pip install -e .
 ```
 
-Either way this provides the `dwm-compile` command. A PyPI release is still
-pending: the `digital-works-compiler` name appeared to be available on PyPI
-when checked in December 2026, but that does not reserve the name, so install
-from source as above until a PyPI release is announced here.
+Either way this provides the `dwm-compile` and `dwm-mcp` commands. The package is not on PyPI yet.
 
 ## Quick Start
 
@@ -120,8 +154,8 @@ dwm-compile validate half_adder.dwm
 
 ## Worked Example: Half Adder
 
-The [`examples/`](examples/) directory contains a complete worked example.
-The input, [`examples/half_adder_equations.txt`](examples/half_adder_equations.txt),
+The [`examples/`](https://github.com/lunizura/digital-works-compiler/tree/main/examples) directory contains a complete worked example.
+The input, [`examples/half_adder_equations.txt`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder_equations.txt),
 is two Boolean equations:
 
 ```text
@@ -135,21 +169,21 @@ dwm-compile expr "SUM = A ^ B; CARRY = A & B" -t "Half Adder" -o examples/half_a
 ```
 
 The exact output of that command (also saved in
-[`examples/half_adder_output.txt`](examples/half_adder_output.txt)) is:
+[`examples/half_adder_output.txt`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder_output.txt)) is:
 
 ```text
 === Circuit: Half Adder (6 components, 6 wires) ===
-                    +---
-    [INPUT:A]-------+       [XOR]------------------[LED:SUM]
-                  +-+---
-                  | |
-                  | |
-                  | |
-                  | |
-                  | |
-                  | +---
-    [INPUT:B]-----+         [AND]------------------[LED:CARRY]
-                  +-----
+             +----------
+    [INPUT:A]+              [XOR]------------------[LED:SUM]
+           +-+----------
+           | |
+           | |
+           | |
+           | |
+           | |
+           | +----------
+    [INPUT:B]               [AND]------------------[LED:CARRY]
+           +------------
 Components:
   [1] INPUT 'A' at (90.0, 80.0)
   [2] INPUT 'B' at (90.0, 150.0)
@@ -168,10 +202,10 @@ Wrote examples/half_adder.dwm (2153 bytes)
 ```
 
 The generated schematic is committed as
-[`examples/half_adder.dwm`](examples/half_adder.dwm) (2,153 bytes), ready to
+[`examples/half_adder.dwm`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/half_adder.dwm) (2,153 bytes), ready to
 open in Digital Works. It passes `dwm-compile validate
 examples/half_adder.dwm` with `DRC: PASS (0 issues)`. See
-[`examples/README.md`](examples/README.md) for details.
+[`examples/README.md`](https://github.com/lunizura/digital-works-compiler/blob/main/examples/README.md) for details.
 
 ## Repository Structure
 
@@ -181,15 +215,19 @@ examples/half_adder.dwm` with `DRC: PASS (0 issues)`. See
 ├── dwm_reader.py                 # Full Borland Delphi VCL binary reader (v0x14 / v0x1E / v0x22)
 ├── dwm_synth.py                  # Boolean compiler, Quine-McCluskey minimizer, auto-layout, simulator
 ├── dwm_cli.py                    # CLI entry point (dwm-compile)
+├── dwm_mcp.py                   # MCP server for AI assistants (dwm-mcp)
+├── AGENTS.md                     # Usage guide for AI agents
 ├── DWM_FORMAT.md                 # Reverse-engineered Digital Works 3.04 .dwm binary specification
 ├── test_builder.py               # Standalone & pytest verification suite (43 tests)
 ├── tests/
 │   ├── conftest.py               # Shared test fixtures
 │   ├── test_e2e.py               # 4-tier E2E test suite (135 tests)
 │   ├── test_tier5_adversarial.py # White-box adversarial stress tests (48 tests)
+│   ├── test_examples_and_mcp.py  # Gate-level example runs, wiring, and MCP server tests
 │   └── test_v2_upgrades.py       # Reader, TSolder, DRC, synthesizer, simulator, and CLI tests
 ├── reference_seeds/              # 20 authentic .dwm calibration files
-├── examples/                     # Worked half-adder example: input, generated .dwm, exact output
+├── examples/                     # Traffic light, CPU, counter, and half adder
+├── docs/                         # Tutorials
 ├── pyproject.toml                # Package, CLI entry point, pytest & ruff config
 ├── .github/workflows/ci.yml      # GitHub Actions CI across Python 3.10–3.13
 └── LICENSE                       # MIT License
@@ -204,6 +242,6 @@ python -m pytest -v
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](https://github.com/lunizura/digital-works-compiler/blob/main/LICENSE).
 
 > Unofficial, independent tool — not affiliated with or endorsed by Digital Works / the .dwm format's original authors. Format notes in `DWM_FORMAT.md` are interoperability documentation from observed files; reference seeds are sample circuits for testing. The MIT licence covers this code and documentation, not third-party trademarks.
