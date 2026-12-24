@@ -17,6 +17,7 @@ Covers:
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 import pytest
 
@@ -324,3 +325,91 @@ class TestCLI:
         assert cli_main(["validate", str(out_file)]) == 0
         val_out = capsys.readouterr().out
         assert "DRC: PASS" in val_out
+
+
+class TestSevenSegmentFormat:
+    """TLEDSegmentDevice carries one Boolean after LEDColor (exe VA 0x45fecc)."""
+
+    @pytest.mark.parametrize("flag", [False, True])
+    def test_trailing_boolean_is_written_and_round_trips(self, flag: bool) -> None:
+        b = DWMBuilder("Seg")
+        seg = b.add_seven_segment(100.0, 100.0, color=CL_GREEN)
+        seg.properties["segment_flag"] = flag
+        raw = b.to_bytes()
+
+        # HasLabel, HistoryEnabled, vaInt32 clGreen, then the extra Boolean
+        tail = b"\x08\x08\x04\x00\xff\x00\x00" + (b"\x09" if flag else b"\x08")
+        assert raw.count(tail) == 1
+
+        comp = read_dwm(raw, strict_eof=True).components[0]
+        assert comp.properties["segment_flag"] is flag
+        assert DWMBuilder.from_bytes(raw).to_bytes() == raw
+
+
+class TestLossyLoad:
+    """Parts that cannot be loaded must never disappear silently."""
+
+    SEED = SEEDS_DIR / "circuit_half_adder.dwm"  # contains 4 TTagDevice parts
+
+    def test_losses_are_reported_and_block_save_and_simulate(self, tmp_path: Path) -> None:
+        with pytest.warns(UserWarning, match="loaded incompletely"):
+            b = DWMBuilder.load(str(self.SEED))
+        assert len([m for m in b.load_losses if "TTagDevice" in m]) == 4
+        assert any("TTagDevice" in m for m in b.validate())
+
+        out = tmp_path / "out.dwm"
+        with pytest.raises(ValueError, match="allow_lossy"):
+            b.save(str(out))
+        assert not out.exists()
+        with pytest.raises(ValueError, match="incompletely loaded"):
+            b.truth_table()
+
+        b.save(str(out), allow_lossy=True)
+        read_dwm(out.read_bytes(), strict_eof=True)
+
+    def test_net_that_cannot_be_represented_is_reported(self) -> None:
+        b = DWMBuilder("Bus")
+        tri = b.add_gate("TRISTATE", 100.0, 100.0)
+        for y in (60.0, 140.0):
+            b.connect(tri.pins["out"], b.add_led(240.0, y).pins["in"])
+        with pytest.warns(UserWarning):
+            reloaded = DWMBuilder.from_bytes(b.to_bytes())
+        assert any("net at solder" in m for m in reloaded.load_losses)
+
+    def test_complete_load_has_no_losses(self) -> None:
+        b = DWMBuilder.load(str(SEEDS_DIR / "circuit_xor_equality.dwm"))
+        assert b.load_losses == []
+        b.to_bytes()
+
+    def test_cli_reports_losses(self, capsys) -> None:
+        assert cli_main(["validate", str(self.SEED)]) == 1
+        assert "TTagDevice" in capsys.readouterr().out
+        assert cli_main(["simulate", str(self.SEED)]) == 1
+        assert "Cannot simulate" in capsys.readouterr().err
+
+
+class TestEquationOrder:
+    """Equations describe wiring, so the order they are written in must not matter."""
+
+    def test_use_before_definition(self) -> None:
+        eqs = ["Y = T & A", "T = _u | C", "_u = B"]
+        for perm in itertools.permutations(eqs):
+            names, outs, rows = DWMBuilder.from_equations(list(perm)).truth_table()
+            assert sorted(names) == ["A", "B", "C"]
+            assert sorted(outs) == ["T", "Y"]
+            for r in rows:
+                assert r["T"] == r["B"] | r["C"]
+                assert r["Y"] == r["T"] & r["A"]
+
+    @pytest.mark.parametrize("eqs", ["Y = Y & A", "P = Q & A; Q = P | B"])
+    def test_circular_definition_is_rejected(self, eqs: str) -> None:
+        with pytest.raises(ValueError, match="Circular definition"):
+            DWMBuilder.from_equations(eqs)
+
+    def test_duplicate_definition_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="more than once"):
+            DWMBuilder.from_equations("Y = A; Y = B")
+
+    def test_output_sharing_a_declared_input_name(self) -> None:
+        c = compile_truth_table(["A", "B"], {"A": [1, 1, 0, 0], "Z": [0, 0, 1, 1]})
+        assert c.simulate({"A": 1, "B": 0}) == {"A": 0, "Z": 1}

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import warnings
 from typing import List, Optional
 
 from dwm_builder import DWMBuilder
@@ -48,16 +49,28 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_quietly(path: str) -> DWMBuilder:
+    """Loads a circuit whose losses the calling command reports itself."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return DWMBuilder.load(path)
+
+
 def _cmd_simulate(args: argparse.Namespace) -> int:
-    circuit = DWMBuilder.load(args.file)
+    circuit = _load_quietly(args.file)
+    try:
+        table = format_truth_table(circuit)
+    except ValueError as exc:
+        print(f"Cannot simulate {args.file}: {_term_safe(str(exc))}", file=sys.stderr)
+        return 1
     print(f"Truth table for {args.file} ({_term_safe(circuit.title)}):")
-    print(format_truth_table(circuit))
+    print(table)
     return 0
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
     doc = read_dwm_file(args.file, strict_eof=True)
-    circuit = DWMBuilder.load(args.file)
+    circuit = _load_quietly(args.file)
     issues = circuit.validate()
     print(doc.summary())
     if not issues:
@@ -65,7 +78,7 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         return 0
     print(f"\nDRC: {len(issues)} issue(s) found:")
     for msg in issues:
-        print(f"  - {msg}")
+        print(f"  - {_term_safe(msg)}")
     return 1
 
 

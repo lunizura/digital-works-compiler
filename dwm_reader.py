@@ -167,6 +167,7 @@ class DWMReader:
             raise TypeError(f"Expected bytes-like object, got {type(data).__name__}")
         self.data = bytes(data)
         self.pos = 0
+        self.version = 0
         self.classes: List[str] = []
         self.objects: List[Dict[str, Any]] = []
 
@@ -401,6 +402,9 @@ class DWMReader:
             self._read_text_device(obj)
             obj["history_enabled"] = self._read_boolean()
             obj["led_color"] = self._read_integer()
+            # TLEDSegmentDevice.Read (VA 0x45fee8) reads one more Boolean for v0x1E / v0x22
+            if cls == "TLEDSegmentDevice" and self.version in (0x1E, 0x22):
+                obj["segment_flag"] = self._read_boolean()
         elif cls == "TClockDevice":
             self._read_text_device(obj)
             obj["history_enabled"] = self._read_boolean()
@@ -481,6 +485,7 @@ class DWMReader:
         header = self._read_integer()
         low_word = header & 0xFFFF
         version = (header >> 16) & 0xFF
+        self.version = version
         if low_word != SIGNATURE_LOW_WORD:
             raise DWMFormatError(
                 f"Invalid Digital Works magic constant: 0x{low_word:04x} (expected 0x{SIGNATURE_LOW_WORD:04x})"

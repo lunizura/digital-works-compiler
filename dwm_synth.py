@@ -10,6 +10,7 @@ Zero-dependency higher-level compiler layer for digital-works-compiler:
 
 from __future__ import annotations
 
+import heapq
 import itertools
 import re
 from dataclasses import dataclass
@@ -412,6 +413,54 @@ class _DAGNode:
     order: int = 0
 
 
+def _expr_vars(e: _ExprNode) -> Set[str]:
+    """Returns every variable name referenced by an expression."""
+    if e.op == "VAR":
+        return {str(e.value)}
+    return set().union(*(_expr_vars(c) for c in e.children))
+
+
+def _order_equations(
+    equations: Sequence[Tuple[str, _ExprNode]],
+    declared_inputs: Set[str],
+) -> List[Tuple[str, _ExprNode]]:
+    """
+    Orders equations so each signal is defined before it is used, keeping the
+    written order wherever possible. Names in declared_inputs always mean the input.
+
+    Raises:
+        ValueError: If a signal is defined twice or depends on itself.
+    """
+    index: Dict[str, int] = {}
+    for i, (lhs, _rhs) in enumerate(equations):
+        if lhs in index:
+            raise ValueError(f"Signal {lhs!r} is defined more than once")
+        index[lhs] = i
+
+    users: Dict[int, List[int]] = {}
+    pending: List[int] = []
+    for i, (_lhs, rhs) in enumerate(equations):
+        deps = {index[v] for v in _expr_vars(rhs) - declared_inputs if v in index}
+        pending.append(len(deps))
+        for d in deps:
+            users.setdefault(d, []).append(i)
+
+    ready = [i for i, count in enumerate(pending) if count == 0]
+    ordered: List[Tuple[str, _ExprNode]] = []
+    while ready:
+        i = heapq.heappop(ready)
+        ordered.append(equations[i])
+        for u in users.get(i, []):
+            pending[u] -= 1
+            if pending[u] == 0:
+                heapq.heappush(ready, u)
+
+    if len(ordered) != len(equations):
+        stuck = ", ".join(equations[i][0] for i, count in enumerate(pending) if count)
+        raise ValueError(f"Circular definition; cannot resolve: {stuck}")
+    return ordered
+
+
 def _lower_to_dag(
     equations: Sequence[Tuple[str, _ExprNode]],
     input_order: Optional[Sequence[str]] = None,
@@ -421,6 +470,8 @@ def _lower_to_dag(
     nodes: List[_DAGNode] = []
     memo: Dict[Tuple[str, Tuple[int, ...]], int] = {}
     var_to_node: Dict[str, int] = {}
+    defined: Dict[str, int] = {}  # LHS name -> node, kept apart from same-named inputs
+    declared_inputs = set(input_order or ())
 
     def add_node(kind: str, label: str = "", sources: Tuple[int, ...] = ()) -> int:
         if kind not in ("INPUT", "LED", "SUPPLY", "GROUND"):
@@ -478,6 +529,8 @@ def _lower_to_dag(
             return add_node("SUPPLY" if e.value == 1 else "GROUND")
         if e.op == "VAR":
             name = str(e.value)
+            if name in defined and name not in declared_inputs:
+                return defined[name]
             if name not in var_to_node:
                 var_to_node[name] = add_node("INPUT", label=name)
             return var_to_node[name]
@@ -500,8 +553,8 @@ def _lower_to_dag(
             return acc
         raise ValueError(f"Unsupported AST operator: {e.op!r}")
 
-    for lhs, rhs in equations:
-        var_to_node[lhs] = _compile_expr(rhs)
+    for lhs, rhs in _order_equations(equations, declared_inputs):
+        defined[lhs] = _compile_expr(rhs)
 
     # Determine which LHS variables become top-level LEDs
     if output_names is not None:
@@ -510,9 +563,10 @@ def _lower_to_dag(
         final_outputs = [lhs for lhs, _ in equations if not lhs.startswith("_")]
 
     for out_name in final_outputs:
-        if out_name not in var_to_node:
+        source = defined.get(out_name, var_to_node.get(out_name))
+        if source is None:
             raise ValueError(f"Requested output {out_name!r} was not defined")
-        add_node("LED", label=out_name, sources=(var_to_node[out_name],))
+        add_node("LED", label=out_name, sources=(source,))
 
     return nodes
 
@@ -782,7 +836,14 @@ def simulate_circuit(
 
     Returns:
         Mapping of output LED label -> evaluated bit (0 or 1).
+
+    Raises:
+        ValueError: If the circuit was loaded incompletely, or cannot be evaluated.
     """
+    if builder.load_losses:
+        raise ValueError(
+            f"Cannot simulate an incompletely loaded circuit ({builder._describe_losses()})"
+        )
     inputs = _component_label_map(
         [c for c in builder.components if c.comp_type == "INPUT"], "IN"
     )

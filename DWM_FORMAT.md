@@ -532,6 +532,8 @@ Inside the `Pins` container of any logic gate:
 ### 5. `TLEDSegmentDevice` (7-Segment Display, `VA 0x45fecc`)
 - **Pins**: 7 input pins along bottom edge at $dy = +50.0$, spaced at $dx = [-15, -10, -5, 0, +5, +10, +15]$ for segments $a, b, c, d, e, f, g$.
 - Uses compact $4 \times 4$ px terminal bounding boxes.
+- **Fields following base `TDevice` layout**: the three `TLEDDevice` fields (`TLEDSegmentDevice.Write` calls `0x45f6cc` first), then:
+  4. `SegmentFlag`: `Boolean` (`0x08` or `0x09`, instance offset `+0x4B`). Present only in v`0x1E` and v`0x22` streams. Its meaning in the GUI has not been confirmed.
 
 ### 6. `TNumericDevice` (4-Bit Hexadecimal/Decimal Display, `VA 0x4603dc`)
 - **Pins**: 4 input pins along top edge at $dy = -10.0$, spaced at $dx = [-15.0, -5.0, +5.0, +15.0]$ for bits $D_0, D_1, D_2, D_3$.
