@@ -109,7 +109,7 @@ class TestSolderFanOutAndSublists:
     def test_canonical_six_sublist_partitioning_and_labels(self) -> None:
         b = DWMBuilder("SublistCheck")
         a = b.add_input(80.0, 100.0, label="A")
-        clk = b.add_clock(80.0, 160.0, label="CLK", frequency=100)
+        clk = b.add_clock(80.0, 160.0, label="CLK")
         g = b.add_gate("AND", 220.0, 120.0, label="U1")
         led = b.add_led(360.0, 120.0, label="OUT", color=CL_GREEN)
         b.add_text(100.0, 40.0, "Header Note")
@@ -137,7 +137,7 @@ class TestSolderFanOutAndSublists:
     def test_expanded_component_catalog_serialization(self) -> None:
         b = DWMBuilder("AllComponents")
         b.add_input(80.0, 80.0, label="IN1", switch_state=True, push_button=True)
-        b.add_clock(80.0, 140.0, label="CLK", frequency=500, sequence="01")
+        b.add_clock(80.0, 140.0, label="CLK", color=CL_RED, sequence="01")
         b.add_supply(80.0, 200.0, label="VCC")
         b.add_ground(80.0, 260.0, label="GND")
         b.add_switch(80.0, 320.0, label="SW1", closed=True)
@@ -333,8 +333,7 @@ class TestSevenSegmentFormat:
     @pytest.mark.parametrize("flag", [False, True])
     def test_trailing_boolean_is_written_and_round_trips(self, flag: bool) -> None:
         b = DWMBuilder("Seg")
-        seg = b.add_seven_segment(100.0, 100.0, color=CL_GREEN)
-        seg.properties["segment_flag"] = flag
+        b.add_seven_segment(100.0, 100.0, color=CL_GREEN, active_high=flag)
         raw = b.to_bytes()
 
         # HasLabel, HistoryEnabled, vaInt32 clGreen, then the extra Boolean
@@ -342,7 +341,7 @@ class TestSevenSegmentFormat:
         assert raw.count(tail) == 1
 
         comp = read_dwm(raw, strict_eof=True).components[0]
-        assert comp.properties["segment_flag"] is flag
+        assert comp.properties["active_high"] is flag
         assert DWMBuilder.from_bytes(raw).to_bytes() == raw
 
 

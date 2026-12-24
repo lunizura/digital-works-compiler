@@ -523,7 +523,7 @@ class Component:
         label: Descriptive label string (serialized natively in .dwm!)
         pins: Dictionary mapping pin name to Pin instance
         delphi_class: Borland Delphi VCL class name (e.g. 'T2AndGate', 'TInteractiveInput')
-        properties: Optional device-specific properties (led_color, switch_state, frequency, etc.)
+        properties: Optional device-specific properties (led_color, switch_state, sequence, etc.)
     """
 
     def __init__(
@@ -616,7 +616,7 @@ class Component:
             self._write_text_device_label(w)
             w.write_boolean(bool(self.properties.get("history_enabled", False)))
             w.write_string(str(self.properties.get("sequence", "01")))
-            w.write_integer(int(self.properties.get("frequency", 255)))
+            w.write_integer(int(self.properties.get("led_color", CL_GREEN)))
         elif cls in ("TSupply", "TGround"):
             self._write_text_device_label(w)
             w.write_boolean(bool(self.properties.get("history_enabled", False)))
@@ -629,7 +629,7 @@ class Component:
             w.write_boolean(bool(self.properties.get("history_enabled", False)))
             w.write_integer(int(self.properties.get("led_color", CL_RED)))
             if cls == "TLEDSegmentDevice":
-                w.write_boolean(bool(self.properties.get("segment_flag", False)))
+                w.write_boolean(bool(self.properties.get("active_high", True)))
         elif cls == "TNumericDevice":
             self._write_text_device_label(w)
             w.write_boolean(bool(self.properties.get("history_enabled", False)))
@@ -815,6 +815,7 @@ class DWMBuilder:
         Places a toggle switch / interactive input device on the canvas.
 
         Anchor: (x, y), Pin: 'out' at (x, y), Delphi Class: 'TInteractiveInput'.
+        A push button rests HIGH in Digital Works 3.04, even with switch_state=False.
         """
         return self._add_configured_device(
             "INPUT",
@@ -832,16 +833,20 @@ class DWMBuilder:
         x: float,
         y: float,
         label: str = "",
-        frequency: int = 255,
+        color: int = CL_GREEN,
         sequence: str = "01",
     ) -> Component:
-        """Places a square-wave clock generator (`TClockDevice`, pin `out` at +15, 0)."""
+        """
+        Places a square-wave clock generator (`TClockDevice`, pin `out` at +15, 0).
+
+        Speed is a setting of Digital Works itself and is not stored in the file.
+        """
         return self._add_configured_device(
             "CLOCK",
             x,
             y,
             label=label,
-            properties={"frequency": int(frequency), "sequence": str(sequence)},
+            properties={"led_color": int(color), "sequence": str(sequence)},
         )
 
     def add_supply(self, x: float, y: float, label: str = "") -> Component:
@@ -894,14 +899,19 @@ class DWMBuilder:
         y: float,
         label: str = "",
         color: int = CL_RED,
+        active_high: bool = True,
     ) -> Component:
-        """Places a 7-segment LED display (`TLEDSegmentDevice`, pins `a`..`g`)."""
+        """
+        Places a 7-segment LED display (`TLEDSegmentDevice`, pins `a`..`g`).
+
+        A segment lights when its pin is 1, or when it is 0 if active_high=False.
+        """
         return self._add_configured_device(
             "SEVEN_SEG",
             x,
             y,
             label=label,
-            properties={"led_color": int(color)},
+            properties={"led_color": int(color), "active_high": bool(active_high)},
         )
 
     def add_numeric_display(

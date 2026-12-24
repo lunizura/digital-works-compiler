@@ -404,12 +404,12 @@ class DWMReader:
             obj["led_color"] = self._read_integer()
             # TLEDSegmentDevice.Read (VA 0x45fee8) reads one more Boolean for v0x1E / v0x22
             if cls == "TLEDSegmentDevice" and self.version in (0x1E, 0x22):
-                obj["segment_flag"] = self._read_boolean()
+                obj["active_high"] = self._read_boolean()
         elif cls == "TClockDevice":
             self._read_text_device(obj)
             obj["history_enabled"] = self._read_boolean()
             obj["sequence"] = self._read_string()
-            obj["frequency"] = self._read_integer()
+            obj["led_color"] = self._read_integer()
         elif cls == "TNumericDevice":
             self._read_text_device(obj)
             obj["history_enabled"] = self._read_boolean()

@@ -92,7 +92,9 @@ Layout rules:
 | 7-segment display | `add_seven_segment(x, y)` | `a`..`g` (-15 to 15 in steps of 5, 50) |
 | Hex display | `add_numeric_display(x, y)` | `d0`..`d3` (-15, -5, 5, 15; -10) |
 
-`reset` and `set` are active-high and may be left unconnected.
+`reset` and `set` are active-high and may be left unconnected. A display segment
+lights when its pin is 1. Clock speed is set in Digital Works, not in the file.
+Avoid `push_button=True` on inputs: such a button rests at 1.
 
 ## Before you hand over a file
 

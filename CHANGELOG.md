@@ -21,6 +21,7 @@ First version prepared for PyPI.
 ### Fixed
 
 - The D flip-flop pins `set` and `reset` were swapped. Circuits that used either pin by name must be regenerated.
-- 7-segment displays were written and read without their last field.
+- 7-segment displays were written and read without their last field, which sets whether a segment lights on 1 or 0.
+- The clock's last field is its colour, not a frequency: `add_clock(frequency=...)` is now `add_clock(color=...)`.
 - Parts that cannot be loaded are reported instead of dropped silently.
 - Equations may use a signal before it is defined.
