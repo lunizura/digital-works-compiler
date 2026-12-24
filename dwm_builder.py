@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import struct
+import warnings
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 __all__ = [
@@ -698,6 +699,8 @@ class DWMBuilder:
         self.components: List[Component] = []
         self.wires: List[Wire] = []
         self.texts: List[TextAnnotation] = []
+        # Parts and nets of a loaded file that this builder could not represent
+        self.load_losses: List[str] = []
 
     def _add_configured_device(
         self,
@@ -972,7 +975,7 @@ class DWMBuilder:
 
         Returns a list of human-readable warning/error messages (empty if clean).
         """
-        issues: List[str] = []
+        issues: List[str] = [f"Not loaded from file: {loss}" for loss in self.load_losses]
 
         # 1. Coordinate validity & 5 px grid alignment
         seen_anchors: Dict[Tuple[float, float], Component] = {}
@@ -1290,13 +1293,22 @@ class DWMBuilder:
 
         return header + "\n" + "\n".join(grid_lines) + "\n" + footer + "\n"
 
-    def to_bytes(self) -> bytes:
+    def to_bytes(self, allow_lossy: bool = False) -> bytes:
         """
         Serializes the entire circuit into Borland Delphi VCL component stream bytes (.dwm).
 
         Automatically routes components into Digital Works' authentic 6 canvas sub-lists
         and decomposes multi-drop fan-out nets into 3-way TSolder joints.
+
+        Raises:
+            ValueError: If the circuit was loaded incompletely (see `load_losses`),
+                unless allow_lossy=True.
         """
+        if self.load_losses and not allow_lossy:
+            raise ValueError(
+                f"Refusing to write an incompletely loaded circuit "
+                f"({self._describe_losses()}); pass allow_lossy=True to write it anyway"
+            )
         compiled_wires, compiled_solders, pin_wire_map = (
             self._compile_netlist_with_solders()
         )
@@ -1368,9 +1380,18 @@ class DWMBuilder:
 
         return writer.get_bytes()
 
-    def save(self, file_path: str) -> None:
-        """Compiles the circuit and writes the binary .dwm file to disk."""
-        data = self.to_bytes()
+    def _describe_losses(self) -> str:
+        shown = "; ".join(self.load_losses[:3])
+        extra = len(self.load_losses) - 3
+        return f"{shown}; and {extra} more" if extra > 0 else shown
+
+    def save(self, file_path: str, allow_lossy: bool = False) -> None:
+        """
+        Compiles the circuit and writes the binary .dwm file to disk.
+
+        An incompletely loaded circuit is refused unless allow_lossy=True.
+        """
+        data = self.to_bytes(allow_lossy=allow_lossy)
         with open(file_path, "wb") as f:
             f.write(data)
 
@@ -1379,6 +1400,10 @@ class DWMBuilder:
         """
         Parses a .dwm binary stream (via dwm_reader) back into an editable DWMBuilder.
         Resolves TSolder multi-drop trees back into source-to-destination connections.
+
+        Parts and nets the builder cannot represent (macros, tags, rotated gates,
+        multi-driver nets, ...) are listed in `load_losses` and raise a UserWarning.
+        validate() reports them; saving and simulating then refuse to run.
         """
         from dwm_reader import read_dwm
 
@@ -1389,6 +1414,13 @@ class DWMBuilder:
         for pc in doc.components:
             comp_type = _DELPHI_TO_COMP_TYPE.get(pc.delphi_class)
             if comp_type is None or pc.x is None or pc.y is None:
+                reason = (
+                    "unsupported part"
+                    if comp_type is None
+                    else "custom or rotated graphic"
+                )
+                name = f"{pc.delphi_class} {pc.label!r}" if pc.label else pc.delphi_class
+                builder.load_losses.append(f"{name} (object {pc.obj_id}, {reason})")
                 continue
 
             if comp_type in GATE_CONFIGS:
@@ -1446,6 +1478,11 @@ class DWMBuilder:
 
             outputs = [p for p in net_pins if p.pin_type == "output"]
             inputs = [p for p in net_pins if p.pin_type != "output"]
+            if len(net_pins) > 1 and (len(outputs) != 1 or not inputs):
+                builder.load_losses.append(
+                    f"net at solder {s_id} ({len(outputs)} output pins, "
+                    f"{len(inputs)} other pins; exactly one output is supported)"
+                )
             if outputs and inputs:
                 src = outputs[0]
                 for dst in inputs:
@@ -1461,6 +1498,11 @@ class DWMBuilder:
                 builder.add_text(min(xs), min(ys), t.text, font_size=t.font_size)
 
         _ = wire_by_id  # retained for clarity
+        if builder.load_losses:
+            warnings.warn(
+                f"Circuit loaded incompletely: {builder._describe_losses()}",
+                stacklevel=2,
+            )
         return builder
 
     @classmethod

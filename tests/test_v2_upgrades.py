@@ -343,3 +343,45 @@ class TestSevenSegmentFormat:
         comp = read_dwm(raw, strict_eof=True).components[0]
         assert comp.properties["segment_flag"] is flag
         assert DWMBuilder.from_bytes(raw).to_bytes() == raw
+
+
+class TestLossyLoad:
+    """Parts that cannot be loaded must never disappear silently."""
+
+    SEED = SEEDS_DIR / "circuit_half_adder.dwm"  # contains 4 TTagDevice parts
+
+    def test_losses_are_reported_and_block_save_and_simulate(self, tmp_path: Path) -> None:
+        with pytest.warns(UserWarning, match="loaded incompletely"):
+            b = DWMBuilder.load(str(self.SEED))
+        assert len([m for m in b.load_losses if "TTagDevice" in m]) == 4
+        assert any("TTagDevice" in m for m in b.validate())
+
+        out = tmp_path / "out.dwm"
+        with pytest.raises(ValueError, match="allow_lossy"):
+            b.save(str(out))
+        assert not out.exists()
+        with pytest.raises(ValueError, match="incompletely loaded"):
+            b.truth_table()
+
+        b.save(str(out), allow_lossy=True)
+        read_dwm(out.read_bytes(), strict_eof=True)
+
+    def test_net_that_cannot_be_represented_is_reported(self) -> None:
+        b = DWMBuilder("Bus")
+        tri = b.add_gate("TRISTATE", 100.0, 100.0)
+        for y in (60.0, 140.0):
+            b.connect(tri.pins["out"], b.add_led(240.0, y).pins["in"])
+        with pytest.warns(UserWarning):
+            reloaded = DWMBuilder.from_bytes(b.to_bytes())
+        assert any("net at solder" in m for m in reloaded.load_losses)
+
+    def test_complete_load_has_no_losses(self) -> None:
+        b = DWMBuilder.load(str(SEEDS_DIR / "circuit_xor_equality.dwm"))
+        assert b.load_losses == []
+        b.to_bytes()
+
+    def test_cli_reports_losses(self, capsys) -> None:
+        assert cli_main(["validate", str(self.SEED)]) == 1
+        assert "TTagDevice" in capsys.readouterr().out
+        assert cli_main(["simulate", str(self.SEED)]) == 1
+        assert "Cannot simulate" in capsys.readouterr().err

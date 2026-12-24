@@ -782,7 +782,14 @@ def simulate_circuit(
 
     Returns:
         Mapping of output LED label -> evaluated bit (0 or 1).
+
+    Raises:
+        ValueError: If the circuit was loaded incompletely, or cannot be evaluated.
     """
+    if builder.load_losses:
+        raise ValueError(
+            f"Cannot simulate an incompletely loaded circuit ({builder._describe_losses()})"
+        )
     inputs = _component_label_map(
         [c for c in builder.components if c.comp_type == "INPUT"], "IN"
     )
