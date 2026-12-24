@@ -17,6 +17,7 @@ Covers:
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 import pytest
 
@@ -385,3 +386,30 @@ class TestLossyLoad:
         assert "TTagDevice" in capsys.readouterr().out
         assert cli_main(["simulate", str(self.SEED)]) == 1
         assert "Cannot simulate" in capsys.readouterr().err
+
+
+class TestEquationOrder:
+    """Equations describe wiring, so the order they are written in must not matter."""
+
+    def test_use_before_definition(self) -> None:
+        eqs = ["Y = T & A", "T = _u | C", "_u = B"]
+        for perm in itertools.permutations(eqs):
+            names, outs, rows = DWMBuilder.from_equations(list(perm)).truth_table()
+            assert sorted(names) == ["A", "B", "C"]
+            assert sorted(outs) == ["T", "Y"]
+            for r in rows:
+                assert r["T"] == r["B"] | r["C"]
+                assert r["Y"] == r["T"] & r["A"]
+
+    @pytest.mark.parametrize("eqs", ["Y = Y & A", "P = Q & A; Q = P | B"])
+    def test_circular_definition_is_rejected(self, eqs: str) -> None:
+        with pytest.raises(ValueError, match="Circular definition"):
+            DWMBuilder.from_equations(eqs)
+
+    def test_duplicate_definition_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="more than once"):
+            DWMBuilder.from_equations("Y = A; Y = B")
+
+    def test_output_sharing_a_declared_input_name(self) -> None:
+        c = compile_truth_table(["A", "B"], {"A": [1, 1, 0, 0], "Z": [0, 0, 1, 1]})
+        assert c.simulate({"A": 1, "B": 0}) == {"A": 0, "Z": 1}
