@@ -549,6 +549,8 @@ class Component:
             self._write_text_device_label(w)
             w.write_boolean(bool(self.properties.get("history_enabled", False)))
             w.write_integer(int(self.properties.get("led_color", CL_RED)))
+            if cls == "TLEDSegmentDevice":
+                w.write_boolean(bool(self.properties.get("segment_flag", False)))
         elif cls == "TNumericDevice":
             self._write_text_device_label(w)
             w.write_boolean(bool(self.properties.get("history_enabled", False)))

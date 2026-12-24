@@ -324,3 +324,22 @@ class TestCLI:
         assert cli_main(["validate", str(out_file)]) == 0
         val_out = capsys.readouterr().out
         assert "DRC: PASS" in val_out
+
+
+class TestSevenSegmentFormat:
+    """TLEDSegmentDevice carries one Boolean after LEDColor (exe VA 0x45fecc)."""
+
+    @pytest.mark.parametrize("flag", [False, True])
+    def test_trailing_boolean_is_written_and_round_trips(self, flag: bool) -> None:
+        b = DWMBuilder("Seg")
+        seg = b.add_seven_segment(100.0, 100.0, color=CL_GREEN)
+        seg.properties["segment_flag"] = flag
+        raw = b.to_bytes()
+
+        # HasLabel, HistoryEnabled, vaInt32 clGreen, then the extra Boolean
+        tail = b"\x08\x08\x04\x00\xff\x00\x00" + (b"\x09" if flag else b"\x08")
+        assert raw.count(tail) == 1
+
+        comp = read_dwm(raw, strict_eof=True).components[0]
+        assert comp.properties["segment_flag"] is flag
+        assert DWMBuilder.from_bytes(raw).to_bytes() == raw
