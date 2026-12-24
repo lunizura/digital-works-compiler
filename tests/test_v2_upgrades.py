@@ -367,14 +367,27 @@ class TestLossyLoad:
         b.save(str(out), allow_lossy=True)
         read_dwm(out.read_bytes(), strict_eof=True)
 
-    def test_net_that_cannot_be_represented_is_reported(self) -> None:
-        b = DWMBuilder("Bus")
-        tri = b.add_gate("TRISTATE", 100.0, 100.0)
-        for y in (60.0, 140.0):
-            b.connect(tri.pins["out"], b.add_led(240.0, y).pins["in"])
+    def test_net_with_two_outputs_is_reported(self) -> None:
+        b = DWMBuilder("Short")
+        a1, a2 = b.add_input(60.0, 60.0), b.add_input(60.0, 140.0)
+        led = b.add_led(240.0, 100.0)
+        for dst in (led, b.add_led(240.0, 180.0)):
+            b.connect(a1.pins["out"], dst.pins["in"])
+        b.connect(a1.pins["out"], a2.pins["out"])
         with pytest.warns(UserWarning):
             reloaded = DWMBuilder.from_bytes(b.to_bytes())
-        assert any("net at solder" in m for m in reloaded.load_losses)
+        assert any("2 drivers" in m for m in reloaded.load_losses)
+
+    def test_tristate_bus_round_trips_but_is_not_simulated(self) -> None:
+        b = DWMBuilder("Bus")
+        t1, t2 = (b.add_gate("TRISTATE", 100.0, y) for y in (60.0, 140.0))
+        led = b.add_led(240.0, 100.0)
+        b.connect(t1.pins["out"], t2.pins["out"], waypoints=[(180.0, 60.0), (180.0, 140.0)])
+        b.connect(t1.pins["out"], led.pins["in"], waypoints=[(180.0, 60.0), (180.0, 100.0)])
+        reloaded = DWMBuilder.from_bytes(b.to_bytes())
+        assert reloaded.load_losses == [] and len(reloaded.wires) == 2
+        with pytest.raises(ValueError, match="bus shared"):
+            reloaded.simulate({})
 
     def test_complete_load_has_no_losses(self) -> None:
         b = DWMBuilder.load(str(SEEDS_DIR / "circuit_xor_equality.dwm"))

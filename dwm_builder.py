@@ -342,6 +342,56 @@ def _dedup_orthogonal_points(
     return out
 
 
+def _split_net_tree(
+    paths: Sequence[Sequence[Tuple[float, float]]],
+) -> Optional[List[List[Tuple[float, float]]]]:
+    """
+    Splits the drawn paths of one net into branches between its 3-way junctions.
+
+    Every path starts at the source. Returns polylines ordered from the source
+    outwards, or None if the drawing is not a tree that TSolder joints can express
+    (loops, 4-way junctions, diagonal segments, or a wire running through a pin).
+    """
+    vertices = {p for path in paths for p in path}
+    adj: Dict[Tuple[float, float], set[Tuple[float, float]]] = {}
+    for path in paths:
+        for (x1, y1), (x2, y2) in zip(path, path[1:]):
+            if (x1 == x2) == (y1 == y2):
+                return None
+            on_segment = sorted(
+                (x, y)
+                for x, y in vertices
+                if min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2)
+            )
+            for a, b in zip(on_segment, on_segment[1:]):
+                adj.setdefault(a, set()).add(b)
+                adj.setdefault(b, set()).add(a)
+
+    source = paths[0][0]
+    leaves = {source} | {path[-1] for path in paths}
+    if len(leaves) != len(paths) + 1 or any(path[0] != source for path in paths):
+        return None
+    if {p for p, nbs in adj.items() if len(nbs) == 1} != leaves:
+        return None
+    if any(len(nbs) > 3 for nbs in adj.values()):
+        return None
+    if sum(len(nbs) for nbs in adj.values()) != 2 * (len(adj) - 1):
+        return None
+
+    branches: List[List[Tuple[float, float]]] = []
+    stack = [(source, nb) for nb in adj[source]]
+    while stack:
+        prev, cur = stack.pop()
+        branch = [prev, cur]
+        while len(adj[cur]) == 2:
+            prev, cur = cur, next(nb for nb in adj[cur] if nb != prev)
+            branch.append(cur)
+        branches.append(_dedup_orthogonal_points(branch))
+        if len(adj[cur]) == 3:
+            stack.extend((cur, nb) for nb in sorted(adj[cur] - {prev}, reverse=True))
+    return branches
+
+
 def _route_orthogonal(
     x1: float,
     y1: float,
@@ -367,6 +417,33 @@ def _route_orthogonal(
         # Avoid degenerate zero-length horizontal stub when pins are <= 5 px apart
         return [(x1, y1), (x2, y1), (x2, y2)]
     return [(x1, y1), (mid_x, y1), (mid_x, y2), (x2, y2)]
+
+
+def _trace_routes(
+    source: Pin,
+    pin_by_id: Dict[int, Pin],
+    wire_by_id: Dict[int, Any],
+    adj: Dict[int, List[Tuple[int, int]]],
+) -> Dict[int, List[Tuple[float, float]]]:
+    """Maps id(pin) -> waypoints from `source` along the wires and solders of a parsed net."""
+    start = next(pid for pid, pin in pin_by_id.items() if pin is source)
+    routes: Dict[int, List[Tuple[float, float]]] = {}
+    seen = {start}
+    stack: List[Tuple[int, List[Tuple[float, float]]]] = [(start, [])]
+    while stack:
+        node, path = stack.pop()
+        for neighbor, wire_id in adj.get(node, []):
+            if neighbor in seen:
+                continue
+            seen.add(neighbor)
+            wire = wire_by_id[wire_id]
+            pts = wire.points if wire.start_ref_id == node else wire.points[::-1]
+            route = path + list(pts)
+            if neighbor in pin_by_id:
+                routes[id(pin_by_id[neighbor])] = route[1:-1]
+            else:
+                stack.append((neighbor, route))
+    return routes
 
 
 class Pin:
@@ -1099,8 +1176,33 @@ class DWMBuilder:
                 pin_wire_map.setdefault(id(w.dest_pin), w)
                 continue
 
-            # Fan-out >= 2: decompose into (k - 1) chained 3-way TSolder joints
+            # Fan-out >= 2: keep the drawn geometry when it already forms a tree
             src_pin = group[0].source_pin
+            branches = _split_net_tree([w.points for w in group])
+            if branches is not None:
+                ends: Dict[Tuple[float, float], Union[Pin, SolderJoint]] = {
+                    w.points[-1]: w.dest_pin for w in group
+                }
+                ends[group[0].points[0]] = src_pin
+                for pts in branches:
+                    if pts[-1] not in ends:
+                        joint = SolderJoint(*pts[-1])
+                        ends[pts[-1]] = joint
+                        compiled_solders.append(joint)
+                    wire = Wire(ends[pts[0]], ends[pts[-1]], pts)
+                    compiled_wires.append(wire)
+                    for end in (wire.source_pin, wire.dest_pin):
+                        if isinstance(end, Pin):
+                            pin_wire_map.setdefault(id(end), wire)
+                        elif end.wire1 is None:
+                            end.wire1 = wire
+                        elif end.wire2 is None:
+                            end.wire2 = wire
+                        else:
+                            end.wire3 = wire
+                continue
+
+            # Otherwise decompose into (k - 1) chained 3-way TSolder joints
             sx, sy = float(src_pin.x), float(src_pin.y)
 
             # Determine a clean shared trunk X coordinate on the 5 px grid
@@ -1478,19 +1580,23 @@ class DWMBuilder:
                         stack.append(nb)
 
             outputs = [p for p in net_pins if p.pin_type == "output"]
-            inputs = [p for p in net_pins if p.pin_type != "output"]
+            if not outputs:
+                # Tri-state bus or switch net: any bidirectional pin can anchor the tree
+                outputs = [p for p in net_pins if p.pin_type == "bidirectional"][:1]
+            inputs = [p for p in net_pins if p.pin_type != "output" and p not in outputs]
             if len(net_pins) > 1 and (len(outputs) != 1 or not inputs):
                 builder.load_losses.append(
-                    f"net at solder {s_id} ({len(outputs)} output pins, "
-                    f"{len(inputs)} other pins; exactly one output is supported)"
+                    f"net at solder {s_id} ({len(outputs)} drivers, "
+                    f"{len(inputs)} other pins; exactly one driver is supported)"
                 )
             if outputs and inputs:
                 src = outputs[0]
+                routes = _trace_routes(src, pin_id_to_pin, wire_by_id, adj)
                 for dst in inputs:
                     pair = (id(src), id(dst))
                     if pair not in seen_pairs and src is not dst:
                         seen_pairs.add(pair)
-                        builder.connect(src, dst)
+                        builder.connect(src, dst, waypoints=routes.get(id(dst)))
 
         for t in doc.texts:
             if t.points:
@@ -1498,7 +1604,6 @@ class DWMBuilder:
                 ys = [pt[1] for pt in t.points]
                 builder.add_text(min(xs), min(ys), t.text, font_size=t.font_size)
 
-        _ = wire_by_id  # retained for clarity
         if builder.load_losses:
             warnings.warn(
                 f"Circuit loaded incompletely: {builder._describe_losses()}",

@@ -16,7 +16,14 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Set, Tuple, Union
 
-from dwm_builder import Component, DWMBuilder, Pin, snap_to_grid
+from dwm_builder import (
+    DEVICE_CONFIGS,
+    GATE_CONFIGS,
+    Component,
+    DWMBuilder,
+    Pin,
+    snap_to_grid,
+)
 
 __all__ = [
     "compile_equations",
@@ -571,6 +578,15 @@ def _lower_to_dag(
     return nodes
 
 
+@dataclass
+class _Slot:
+    """One vertical position in a layout column: a component, or a net passing through."""
+
+    net: int  # DAG node id whose output this slot carries onwards
+    node: Optional[_DAGNode] = None  # None for a pass-through
+    y: float = 0.0
+
+
 def _build_layout_circuit(
     nodes: List[_DAGNode],
     title: str,
@@ -580,125 +596,145 @@ def _build_layout_circuit(
     margin_y: float = 80.0,
 ) -> DWMBuilder:
     """
-    Places DAG nodes in clean topological layers with barycenter crossing minimization
-    and routes wires using dedicated per-net vertical tracks to prevent overlap.
+    Places DAG nodes in topological columns and routes every net on its own tracks.
+
+    Wires of different nets may cross but never share a line: each net gets a
+    private vertical track per channel, nets that skip a column get their own
+    pass-through row in it, and no two nets enter one channel at the same height.
     """
-    # 1. Assign topological layers (inputs/constants=0, gates=1+max(pred), LEDs=max+1)
+    # 1. Topological layers (inputs/constants=0, gates=1+max(pred), LEDs last)
     for n in nodes:
         if n.kind in ("INPUT", "SUPPLY", "GROUND"):
             n.layer = 0
         elif n.kind != "LED":
             n.layer = 1 + max((nodes[s].layer for s in n.sources), default=0)
-
-    max_gate_layer = max((n.layer for n in nodes if n.kind != "LED"), default=0)
-    led_layer = max_gate_layer + 1
+    led_layer = 1 + max((n.layer for n in nodes if n.kind != "LED"), default=0)
     for n in nodes:
         if n.kind == "LED":
             n.layer = led_layer
 
-    # 2. Group by layer and run barycenter ordering to minimize wire crossings
-    layers: Dict[int, List[_DAGNode]] = {}
+    # 2. Columns of components plus pass-through slots for nets that skip a column
+    columns: List[List[_Slot]] = [[] for _ in range(led_layer + 1)]
     for n in nodes:
-        layers.setdefault(n.layer, []).append(n)
+        columns[n.layer].append(_Slot(net=n.node_id, node=n))
+    last_use = {n.node_id: n.layer for n in nodes}
+    for n in nodes:
+        for s in n.sources:
+            last_use[s] = max(last_use[s], n.layer)
+    for n in nodes:
+        for layer in range(n.layer + 1, last_use[n.node_id]):
+            columns[layer].append(_Slot(net=n.node_id))
 
-    for layer_idx in sorted(layers.keys()):
-        for pos, n in enumerate(layers[layer_idx]):
-            n.order = pos
-
+    # 3. Barycenter ordering to reduce crossings
     for _sweep in range(2):
-        for layer_idx in sorted(layers.keys())[1:]:
-            layer_nodes = layers[layer_idx]
-            layer_nodes.sort(
-                key=lambda n: (
-                    sum(nodes[s].order for s in n.sources) / len(n.sources)
-                    if n.sources
-                    else n.order,
-                    n.node_id,
-                )
-            )
-            for pos, n in enumerate(layer_nodes):
-                n.order = pos
+        for left, column in zip(columns, columns[1:]):
+            rank = {slot.net: i for i, slot in enumerate(left)}
 
-    # 3. Place components on 5 px grid, centering shorter layers vertically
-    max_rows = max((len(v) for v in layers.values()), default=1)
-    total_height = (max_rows - 1) * row_spacing
+            def _barycenter(slot: _Slot) -> float:
+                nets = slot.node.sources if slot.node else (slot.net,)
+                return sum(rank[s] for s in nets) / len(nets)
 
-    builder = DWMBuilder(title=title)
-    node_to_comp: Dict[int, Component] = {}
+            column.sort(key=_barycenter)
 
-    for layer_idx in sorted(layers.keys()):
-        layer_nodes = layers[layer_idx]
-        x = snap_to_grid(margin_x + layer_idx * col_spacing)
-        layer_h = (len(layer_nodes) - 1) * row_spacing
-        y_offset = snap_to_grid(margin_y + (total_height - layer_h) / 2.0)
+    def _pin_offsets(n: _DAGNode) -> Tuple[List[float], float]:
+        """Returns (input dy values from top to bottom, output dy)."""
+        cfg = GATE_CONFIGS.get(n.kind) or DEVICE_CONFIGS[n.kind]
+        dys = [dy for _name, ptype, _dx, dy in cfg["pins"] if ptype == "input"]
+        out = [dy for _name, ptype, _dx, dy in cfg["pins"] if ptype == "output"]
+        return sorted(dys), out[0] if out else 0.0
 
-        for idx, n in enumerate(layer_nodes):
-            y = snap_to_grid(y_offset + idx * row_spacing)
-            if n.kind == "INPUT":
-                comp = builder.add_input(x, y, label=n.label)
-            elif n.kind == "SUPPLY":
-                comp = builder.add_supply(x, y, label=n.label)
-            elif n.kind == "GROUND":
-                comp = builder.add_ground(x, y, label=n.label)
-            elif n.kind == "LED":
-                comp = builder.add_led(x, y, label=n.label)
+    # 4. Vertical placement; a row moves down until no other net shares its height
+    def _gap(a: _Slot, b: _Slot) -> float:
+        if a.node and b.node:
+            return row_spacing
+        return row_spacing / 2.0 if a.node or b.node else 15.0
+
+    heights = [sum(_gap(a, b) for a, b in zip(col, col[1:])) for col in columns]
+    incoming: Dict[int, float] = {}  # net -> height where it enters the current channel
+    entries: List[Dict[int, List[float]]] = []  # per column: net -> heights it leaves at
+    exits: List[Dict[int, float]] = []
+    for col, height in zip(columns, heights):
+        uses: Dict[int, int] = {}
+        for slot in col:
+            for s in slot.node.sources if slot.node else (slot.net,):
+                uses[s] = uses.get(s, 0) + 1
+        y = snap_to_grid(margin_y + (max(heights) - height) / 2.0)
+        entry: Dict[int, List[float]] = {}
+        leaving: Dict[int, float] = {}
+        for i, slot in enumerate(col):
+            if i:
+                y = snap_to_grid(y + _gap(col[i - 1], slot))
+            if slot.node:
+                in_dys, out_dy = _pin_offsets(slot.node)
+                arrivals = list(zip(slot.node.sources, in_dys))
             else:
-                comp = builder.add_gate(n.kind, x, y, label=n.label)
-            node_to_comp[n.node_id] = comp
+                arrivals, out_dy = [(slot.net, 0.0)], 0.0
+            while any(
+                level == y + dy and (net != s or uses[s] > 1)
+                for s, dy in arrivals
+                for net, level in incoming.items()
+            ):
+                y += 5.0
+            slot.y = y
+            for s, dy in arrivals:
+                entry.setdefault(s, []).append(y + dy)
+            leaving[slot.net] = y + out_dy
+        entries.append(entry)
+        exits.append(leaving)
+        incoming = leaving
 
-    # 4. Route nets with dedicated vertical tracks per source net in each inter-column gap
-    gap_tracks: Dict[int, Dict[int, float]] = {}  # dest_layer -> {src_node_id: track_x}
-    # Compute obstacle Y corridor (above all components) for long skip-layer wires
-    top_corridor_y = snap_to_grid(max(20.0, margin_y - 40.0))
-    corridor_slot = 0
+    # 5. One vertical track per net in each channel; channels widen to fit them
+    column_x = [snap_to_grid(margin_x)]
+    tracks: List[Dict[int, float]] = [{}]
+    for layer in range(1, len(columns)):
+        falling: List[Tuple[float, int]] = []
+        rising: List[Tuple[float, int]] = []
+        for net, levels in entries[layer].items():
+            start = exits[layer - 1][net]
+            if levels != [start]:
+                mean = sum(levels) / len(levels)
+                (falling if mean > start else rising).append((start, net))
+        # Nested order: the topmost falling net turns last, the topmost rising net first
+        order = [net for _, net in sorted(rising)]
+        order += [net for _, net in sorted(falling, reverse=True)]
+        first = column_x[-1] + 45.0
+        tracks.append({net: first + 10.0 * i for i, net in enumerate(order)})
+        width = max(col_spacing, 45.0 + 10.0 * len(order) + 35.0)
+        column_x.append(snap_to_grid(column_x[-1] + width))
+
+    # 6. Emit components in DAG order, then the wires
+    builder = DWMBuilder(title=title)
+    slot_y = {slot.node.node_id: slot.y for col in columns for slot in col if slot.node}
+    placed: List[Component] = []
+    for n in nodes:
+        x, y = column_x[n.layer], slot_y[n.node_id]
+        if n.kind == "INPUT":
+            placed.append(builder.add_input(x, y, label=n.label))
+        elif n.kind == "SUPPLY":
+            placed.append(builder.add_supply(x, y, label=n.label))
+        elif n.kind == "GROUND":
+            placed.append(builder.add_ground(x, y, label=n.label))
+        elif n.kind == "LED":
+            placed.append(builder.add_led(x, y, label=n.label))
+        else:
+            placed.append(builder.add_gate(n.kind, x, y, label=n.label))
 
     for n in nodes:
-        if not n.sources:
-            continue
-        dst_comp = node_to_comp[n.node_id]
-        input_pin_names = [
-            p.name for p in dst_comp.ordered_pins() if p.pin_type == "input"
-        ]
-        # Match top-to-bottom pin naming (in1, in2, ...) for readability
-        input_pin_names_top_down = list(reversed(input_pin_names))
-
-        for pin_name, src_id in zip(input_pin_names_top_down, n.sources):
-            src_comp = node_to_comp[src_id]
-            src_pin = src_comp.pins["out"]
-            dst_pin = dst_comp.pins[pin_name]
-
-            src_layer = nodes[src_id].layer
-            dst_layer = n.layer
-
-            if src_pin.y == dst_pin.y and dst_layer == src_layer + 1:
-                builder.connect(src_pin, dst_pin)
-                continue
-
-            # Assign a dedicated vertical track X just left of dst_comp
-            tracks = gap_tracks.setdefault(dst_layer, {})
-            if src_id not in tracks:
-                track_idx = len(tracks)
-                # Place tracks between src column right edge and dst column left edge
-                base_x = snap_to_grid(dst_pin.x - 20.0 - track_idx * 10.0)
-                min_x = snap_to_grid(src_pin.x + 15.0)
-                tracks[src_id] = max(min_x, base_x)
-            track_x = tracks[src_id]
-
-            if dst_layer > src_layer + 1:
-                # Skip-layer wire: route cleanly via top corridor to avoid slicing gates
-                src_exit_x = snap_to_grid(src_pin.x + 15.0 + (corridor_slot % 5) * 10.0)
-                bus_y = snap_to_grid(max(15.0, top_corridor_y - (corridor_slot // 2) * 10.0))
-                corridor_slot += 1
-                waypoints = [
-                    (src_exit_x, src_pin.y),
-                    (src_exit_x, bus_y),
-                    (track_x, bus_y),
-                    (track_x, dst_pin.y),
-                ]
-                builder.connect(src_pin, dst_pin, waypoints=waypoints)
-            else:
-                waypoints = [(track_x, src_pin.y), (track_x, dst_pin.y)]
-                builder.connect(src_pin, dst_pin, waypoints=waypoints)
+        in_pins = sorted(
+            (p for p in placed[n.node_id].pins.values() if p.pin_type == "input"),
+            key=lambda p: p.y,
+        )
+        for src_id, dst_pin in zip(n.sources, in_pins):
+            src_pin = placed[src_id].pins["out"]
+            waypoints: List[Tuple[float, float]] = []
+            level = src_pin.y
+            for layer in range(nodes[src_id].layer + 1, n.layer + 1):
+                target = dst_pin.y if layer == n.layer else exits[layer][src_id]
+                track_x = tracks[layer].get(src_id)
+                if track_x is not None:
+                    waypoints += [(track_x, level), (track_x, target)]
+                level = target
+            builder.connect(src_pin, dst_pin, waypoints=waypoints)
 
     return builder
 
@@ -856,6 +892,8 @@ def simulate_circuit(
     for w in builder.wires:
         if isinstance(w.source_pin, Pin) and isinstance(w.dest_pin, Pin):
             sp, dp = w.source_pin, w.dest_pin
+            if sp.pin_type == dp.pin_type == "bidirectional":
+                raise ValueError("Cannot simulate a bus shared by several tri-state or switch pins")
             if sp.pin_type == "input" and dp.pin_type == "output":
                 sp, dp = dp, sp
             driver_of_pin[id(dp)] = sp
