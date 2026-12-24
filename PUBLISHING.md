@@ -1,57 +1,29 @@
 # Publishing to PyPI
 
-Checklist for releasing `digital-works-compiler` on PyPI. Nothing here is
-automated: publishing needs the maintainer's own PyPI account and API token.
+Publishing a GitHub release builds, tests, and uploads the package through
+[`publish.yml`](.github/workflows/publish.yml). It uses PyPI trusted publishing,
+so no API token is stored anywhere.
 
-## Before you start
+## Once, before the first release
 
-- [ ] Create a PyPI account and enable two-factor authentication.
-- [ ] Create a PyPI API token (account settings -> API tokens). Keep it
-      secret; never commit it to this repository.
-- [ ] Confirm the package name is still free. As of the last check,
-      `https://pypi.org/pypi/digital-works-compiler/json` returned 404,
-      which means no project with that name existed yet. A 404 does not
-      reserve the name, so re-check right before uploading.
+1. Create a PyPI account and turn on two-factor authentication.
+2. Open <https://pypi.org/manage/account/publishing/> and add a pending GitHub publisher:
 
-## Build and check
+   | Field | Value |
+   | --- | --- |
+   | PyPI project name | `digital-works-compiler` |
+   | Owner | `lunizura` |
+   | Repository name | `digital-works-compiler` |
+   | Workflow name | `publish.yml` |
+   | Environment name | `pypi` |
 
-```bash
-python -m pip install --upgrade build twine
-rm -rf dist/
-python -m build
-python -m twine check dist/*
-```
+   A pending publisher does not reserve the name, so publish soon afterwards.
 
-- [ ] `python -m build` produces both an sdist (`.tar.gz`) and a wheel
-      (`.whl`) in `dist/`.
-- [ ] `twine check` passes for both files.
-- [ ] Optional but recommended: upload to TestPyPI first and install from
-      there into a fresh virtual environment to smoke-test the package
-      and the `dwm-compile` console script.
+## Every release
 
-```bash
-python -m twine upload --repository testpypi dist/*
-python -m pip install --index-url https://test.pypi.org/simple/ digital-works-compiler
-dwm-compile --help
-```
-
-## Upload
-
-- [ ] Bump `version` in `pyproject.toml` if this version was already
-      uploaded. PyPI never allows re-uploading the same version, even
-      after deleting it.
-- [ ] Upload to the real PyPI:
-
-```bash
-python -m twine upload dist/*
-```
-
-- [ ] Verify the project page renders the README correctly and that a
-      clean install works:
-
-```bash
-python -m pip install digital-works-compiler
-dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --truth-table
-```
-
-- [ ] Tag the release on GitHub to match the published version.
+1. Set the new `version` in `pyproject.toml` and describe it in `CHANGELOG.md`.
+   PyPI never accepts the same version twice.
+2. Merge to `main` and wait for CI.
+3. Publish a GitHub release whose tag is `v` plus the version, such as `v0.2.0`.
+4. Check the project page, then try `pip install digital-works-compiler` in a
+   fresh environment.
