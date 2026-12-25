@@ -17,7 +17,7 @@ Equations and truth tables **cannot** describe flip-flops or clocks.
 ## Combinational circuits
 
 ```bash
-pip install git+https://github.com/lunizura/digital-works-compiler
+pip install digital-works-compiler
 dwm-compile expr "SUM = A ^ B; CARRY = A & B" -t "Half Adder" -o half_adder.dwm --truth-table
 ```
 

@@ -10,7 +10,7 @@
 Digital Works 3.04 is a closed-source logic simulator used in digital logic courses. This project documents its `.dwm` file format and gives Python scripts, the command line, and AI assistants a way to create, check, and read those files. No dependencies.
 
 ```bash
-pip install git+https://github.com/lunizura/digital-works-compiler
+pip install digital-works-compiler
 dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --truth-table
 ```
 
@@ -63,10 +63,10 @@ This toolkit lets you describe circuits in Python, Boolean equations, or truth t
 
 Requires Python 3.10+ with **zero external runtime dependencies**.
 
-Install directly from source with pip:
+Install from PyPI with pip:
 
 ```bash
-pip install git+https://github.com/lunizura/digital-works-compiler
+pip install digital-works-compiler
 ```
 
 Or clone the repository and install in editable mode:
@@ -77,7 +77,7 @@ cd digital-works-compiler
 pip install -e .
 ```
 
-Either way this provides the `dwm-compile` and `dwm-mcp` commands. The package is not on PyPI yet.
+Either way this provides the `dwm-compile` and `dwm-mcp` commands.
 
 ## Quick Start
 
