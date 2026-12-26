@@ -58,3 +58,7 @@ dwm-compile expr "Y = Q1 & Q0; G = ~Y; D0 = ~Q0; D1 = Q1 ^ Q0; D2 = ~Q3 & (Q2 ^ 
 Setelah itu, tambahkan empat flip-flop D dan satu clock.
 [`examples/counter_2bit.py`](../examples/counter_2bit.py) menunjukkan cara menempatkan
 dan menyambungkan flip-flop dari Python.
+
+---
+
+Kalau ini menghemat waktumu saat membuat rangkaian, ⭐ [di GitHub](https://github.com/lunizura/digital-works-compiler) membantu mahasiswa lain menemukannya.

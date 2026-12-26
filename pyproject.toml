@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "digital-works-compiler"
-version = "0.2.0"
+version = "0.2.1"
 description = "Reverse-engineered Digital Works (.dwm) binary specification, reader, synthesizer, simulator, and zero-dependency Python circuit compiler"
 readme = "README.md"
 license = "MIT"
