@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Full adder",
+    "equations": "SUM = A ^ B ^ CIN\nCOUT = (A & B) | (CIN & (A ^ B))"
+  },
+  {
+    "name": "Half adder",
+    "equations": "SUM = A ^ B\nCARRY = A & B"
+  },
+  {
+    "name": "2-to-4 decoder",
+    "equations": "Y0 = EN & ~B & ~A\nY1 = EN & ~B & A\nY2 = EN & B & ~A\nY3 = EN & B & A"
+  },
+  {
+    "name": "4-to-1 multiplexer",
+    "equations": "Y = (~S1 & ~S0 & D0) | (~S1 & S0 & D1) | (S1 & ~S0 & D2) | (S1 & S0 & D3)"
+  },
+  {
+    "name": "BCD to 7-segment",
+    "equations": "# D3 is the highest bit, valid for digits 0 to 9\ng = D3 | (D2 ^ D1) | (D1 & ~D0)\na = D3 | D1 | (D2 ~^ D0)\nb = ~D2 | (D1 ~^ D0)\nc = D2 | ~D1 | D0\nd = D3 | (~D2 & ~D0) | (D1 & ~D0) | (~D2 & D1) | (D2 & ~D1 & D0)\ne = ~D0 & (~D2 | D1)\nf = D3 | (~D1 & ~D0) | (D2 & ~D1) | (D2 & ~D0)"
+  },
+  {
+    "name": "Traffic light logic",
+    "equations": "# Next state of the 12-step traffic light counter\nD3 = (Q3 & G) | (Q2 & Y)\nD2 = ~Q3 & (Q2 ^ Y)\nD1 = Q1 ^ Q0\nD0 = ~Q0\nY = Q1 & Q0\nG = ~Y"
+  }
+]

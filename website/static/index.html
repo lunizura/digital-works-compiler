@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Digital Works circuit maker: type equations, get a .dwm file</title>
+  <meta name="description" content="Type Boolean equations, try the circuit in your browser, and download a .dwm file that opens in Digital Works. Free, no install.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Type equations, get a Digital Works circuit">
+  <meta property="og:description" content="Try the circuit in your browser, then download a .dwm file. Free, no install.">
+  <meta property="og:url" content="https://lunizura.github.io/digital-works-compiler/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/lunizura/digital-works-compiler/main/docs/showcase_full_adder.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://lunizura.github.io/digital-works-compiler/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Type equations, get a Digital Works circuit</h1>
+    <p>Flip the switches to try it here, then download a <code>.dwm</code> file that opens in Digital Works.</p>
+  </header>
+
+  <main>
+    <section class="editor" aria-label="Equations">
+      <label for="example">Start from</label>
+      <select id="example"></select>
+
+      <label for="equations">Equations</label>
+      <textarea id="equations" rows="7" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="status"></textarea>
+      <p id="status" role="status"></p>
+
+      <details>
+        <summary>How to write equations</summary>
+        <table class="syntax">
+          <tr><td><code>~A</code> or <code>A'</code></td><td>NOT</td></tr>
+          <tr><td><code>A &amp; B</code></td><td>AND</td></tr>
+          <tr><td><code>A | B</code></td><td>OR</td></tr>
+          <tr><td><code>A ^ B</code></td><td>XOR</td></tr>
+          <tr><td><code>A ~&amp; B</code></td><td>NAND</td></tr>
+          <tr><td><code>A ~| B</code></td><td>NOR</td></tr>
+          <tr><td><code>A ~^ B</code></td><td>XNOR</td></tr>
+        </table>
+        <p>Write one equation per line, in any order. Names you never define become switches, and names you define become LEDs. Start a name with <code>_</code> to keep it off the LEDs. Flip-flops and clocks can't be written this way.</p>
+      </details>
+
+      <label for="title">File name</label>
+      <div class="filename"><input id="title" maxlength="60" autocomplete="off"><span aria-hidden="true">.dwm</span></div>
+
+      <div class="actions">
+        <button id="download" class="primary" type="button">Download file</button>
+        <button id="share" type="button">Copy link</button>
+      </div>
+      <p id="after" role="status"></p>
+    </section>
+
+    <section id="canvas" class="canvas" aria-label="Schematic"></section>
+
+    <section class="truth" aria-labelledby="truth-title">
+      <h2 id="truth-title">Truth table</h2>
+      <div id="table" class="table-scroll" tabindex="0" role="region" aria-labelledby="truth-title"></div>
+    </section>
+  </main>
+
+  <div class="more">
+    <section>
+      <h2>Clocked circuits, ready to open</h2>
+      <ul>
+        <li><a href="files/traffic_light_3way.dwm" download>Three-way traffic light</a> with four D flip-flops. Tutorial in <a href="https://github.com/lunizura/digital-works-compiler/blob/main/docs/tutorial-traffic-light.md">English</a> and <a href="https://github.com/lunizura/digital-works-compiler/blob/main/docs/tutorial-lampu-lalu-lintas.md" hreflang="id" lang="id">Bahasa Indonesia</a>.</li>
+        <li><a href="files/counter_2bit.dwm" download>2-bit counter</a>, the smallest place to start.</li>
+        <li><a href="files/cpu_4bit_sap1.dwm" download>4-bit CPU</a> with a shared bus and a 7-segment display. It has <a href="https://github.com/lunizura/digital-works-compiler/blob/main/examples/README.md">known limits</a>.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Ask an AI to make the circuit</h2>
+      <p>Install the Python package, then connect its MCP server to your AI app or give your coding agent the <a href="https://github.com/lunizura/digital-works-compiler/blob/main/AGENTS.md">agent guide</a>.</p>
+      <pre><code>pip install digital-works-compiler</code></pre>
+      <p><a href="https://github.com/lunizura/digital-works-compiler#use-it-with-ai">Setup steps</a></p>
+    </section>
+  </div>
+
+  <footer>
+    <p>Your circuits stay in your browser. This is an independent open-source project, not affiliated with the makers of Digital Works.</p>
+    <p><a href="https://github.com/lunizura/digital-works-compiler">Source on GitHub</a> · <a href="https://github.com/lunizura/digital-works-compiler/issues">Report a problem</a></p>
+  </footer>
+  <noscript>This page needs JavaScript to build circuits.</noscript>
+</body>
+</html>
