@@ -11,13 +11,45 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import warnings
+from pathlib import Path
 from typing import List, Optional
 
 from dwm_builder import DWMBuilder
 from dwm_reader import read_dwm_file, _term_safe
 from dwm_synth import compile_equations, format_truth_table
+
+
+REPO_URL = "https://github.com/lunizura/digital-works-compiler"
+
+# Set by CI services and by coding agents in the shells they run.
+_AUTOMATION_VARS = ("CI", "AI_AGENT", "CLAUDECODE", "CURSOR_AGENT", "GEMINI_CLI", "CODEX_SANDBOX")
+
+
+def _hint_marker() -> Path:
+    """File whose existence means the star hint was already shown to this user."""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+    else:
+        base = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state"
+    return Path(base) / "digital-works-compiler" / "star-hint-shown"
+
+
+def _show_star_hint_once() -> None:
+    """Shows the repository link once, and only to a person at a terminal."""
+    if any(os.environ.get(name) for name in _AUTOMATION_VARS):
+        return
+    if not all(s is not None and s.isatty() for s in (sys.stdin, sys.stdout, sys.stderr)):
+        return
+    try:
+        marker = _hint_marker()
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch(exist_ok=False)
+    except (OSError, RuntimeError):
+        return  # Already shown, or it could not be remembered and would repeat.
+    print(f"\nMade with {REPO_URL}\nA star helps others find it. (This message is shown only once.)", file=sys.stderr)
 
 
 def _cmd_expr(args: argparse.Namespace) -> int:
@@ -34,6 +66,8 @@ def _cmd_expr(args: argparse.Namespace) -> int:
         print(f"DRC warnings ({len(issues)}):", file=sys.stderr)
         for msg in issues:
             print(f"  - {msg}", file=sys.stderr)
+    elif args.output:
+        _show_star_hint_once()
     return 0
 
 

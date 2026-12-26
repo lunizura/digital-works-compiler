@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `dwm-compile expr` shows the repository link once per computer after it creates a file. It appears only in an interactive terminal, never in scripts, CI, AI agents, or the MCP server.
+
 ## 0.2.0
 
 First version prepared for PyPI.
