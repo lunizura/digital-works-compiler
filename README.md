@@ -7,6 +7,10 @@
 
 **Ask an AI for a logic circuit, get a file that opens in Digital Works.**
 
+<p align="center">
+  <img src="docs/showcase_full_adder.png" alt="Full adder compiled from Boolean DSL to Digital Works (.dwm) binary geometry" width="100%" />
+</p>
+
 Digital Works 3.04 is a closed-source logic simulator used in digital logic courses. This project documents its `.dwm` file format and gives Python scripts, the command line, and AI assistants a way to create, check, and read those files. No dependencies.
 
 ```bash
