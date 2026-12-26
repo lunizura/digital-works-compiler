@@ -7,6 +7,8 @@
 
 **Ask an AI for a logic circuit, get a file that opens in Digital Works.**
 
+**[Try it in your browser](https://lunizura.github.io/digital-works-compiler/)**: type equations, flip the switches, download the `.dwm` file. Nothing to install.
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/lunizura/digital-works-compiler/main/docs/showcase_full_adder.png" alt="Full adder compiled from Boolean DSL to Digital Works (.dwm) binary geometry" width="100%" />
 </p>

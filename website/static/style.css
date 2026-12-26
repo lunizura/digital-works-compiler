@@ -1,0 +1,152 @@
+:root {
+  color-scheme: light dark;
+  --page: #edf1ef;
+  --surface: #ffffff;
+  --ink: #17211d;
+  --muted: #55635c;
+  --line: #c5cec9;
+  --grid: #d3dad6;
+  --live: #08834f;
+  --led: #e2281e;
+  --error: #b3211a;
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Roboto Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111714;
+    --surface: #18201c;
+    --ink: #e5ece8;
+    --muted: #9daba4;
+    --line: #37423c;
+    --grid: #2b3530;
+    --live: #3fd48c;
+    --led: #ff5147;
+    --error: #ff8a80;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 1320px;
+  padding: 28px clamp(16px, 3vw, 40px) 40px;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif;
+}
+h1 { margin: 0; font-size: clamp(1.6rem, 1.1rem + 2vw, 2.3rem); line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+header p { margin: 8px 0 24px; color: var(--muted); max-width: 85ch; }
+h2 { margin: 0 0 10px; font-size: 1.05rem; }
+a { color: inherit; text-underline-offset: 3px; }
+a:hover { color: var(--live); }
+code, pre, textarea { font-family: var(--mono); font-size: 0.92em; }
+:focus-visible { outline: 3px solid var(--live); outline-offset: 2px; }
+
+main {
+  display: grid;
+  gap: 24px;
+  grid-template: "editor canvas" auto "truth canvas" 1fr / minmax(300px, 380px) minmax(0, 1fr);
+}
+.editor { grid-area: editor; }
+.canvas { grid-area: canvas; }
+.truth { grid-area: truth; min-width: 0; }
+
+label { display: block; margin: 0 0 4px; font-size: 0.875rem; font-weight: 600; }
+select, textarea, input {
+  width: 100%;
+  margin-bottom: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 16px;
+}
+select, input, button { font-family: inherit; min-height: 44px; }
+textarea { display: block; margin-bottom: 8px; line-height: 1.6; resize: vertical; white-space: pre; overflow-x: auto; }
+#status { margin: 0 0 12px; min-height: 1.5em; font-size: 0.9rem; color: var(--muted); overflow-wrap: anywhere; }
+#status.error { color: var(--error); }
+details { margin-bottom: 16px; font-size: 0.92rem; }
+summary { cursor: pointer; padding: 4px 0; }
+details p { margin: 8px 0 0; }
+.syntax { margin-top: 6px; border-collapse: collapse; }
+.syntax td { padding: 3px 20px 3px 0; }
+
+.filename { display: flex; align-items: baseline; gap: 6px; }
+.filename span { font-family: var(--mono); color: var(--muted); }
+.actions { display: flex; gap: 10px; }
+button {
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover { border-color: var(--ink); }
+button.primary { flex: 1; border-color: var(--ink); background: var(--ink); color: var(--page); }
+button.primary:hover { background: var(--live); border-color: var(--live); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+#after { margin: 10px 0 0; font-size: 0.9rem; }
+#after:empty { display: none; }
+
+.canvas {
+  display: grid;
+  align-items: center;
+  align-self: start;
+  position: sticky;
+  top: 20px;
+  min-height: 460px;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface) radial-gradient(circle, var(--grid) 1px, transparent 1.4px) 0 0 / 20px 20px local;
+}
+.canvas svg { display: block; width: 100%; margin: auto; }
+.stale svg, .stale table { opacity: 0.35; }
+
+.wire { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.wire.on { stroke: var(--live); stroke-width: 2.5; }
+.dot { fill: var(--ink); }
+.dot.on { fill: var(--live); }
+.body { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+.outline { fill: none; stroke: var(--ink); stroke-width: 1.6; }
+.led { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; }
+.led.on { fill: var(--led); }
+.label { fill: var(--ink); font: 600 14px var(--mono); }
+.digit { fill: var(--ink); font: 600 13px var(--mono); text-anchor: middle; }
+.switch { cursor: pointer; }
+.switch:focus { outline: none; }
+.switch:focus-visible .key { stroke: var(--live); stroke-width: 4; }
+.hit { fill: transparent; }
+.key { fill: var(--surface); stroke: var(--ink); stroke-width: 1.6; }
+.switch:hover .key { stroke: var(--live); }
+.switch.on .key { fill: var(--live); stroke: var(--live); }
+.switch.on .digit { fill: var(--surface); }
+
+.table-scroll { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.table-scroll p { margin: 0; padding: 14px; color: var(--muted); }
+.table-scroll table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.table-scroll th, .table-scroll td { padding: 5px 9px; text-align: center; }
+.table-scroll th { position: sticky; top: 0; background: var(--surface); box-shadow: inset 0 -1px var(--line); }
+.table-scroll .out { border-left: 1px solid var(--line); }
+.table-scroll tbody tr { cursor: pointer; }
+.table-scroll tbody tr:hover { background: var(--page); }
+.table-scroll tbody tr.now { box-shadow: inset 4px 0 var(--live); background: var(--page); font-weight: 700; }
+.table-scroll td.high { color: var(--live); }
+
+.more { display: grid; gap: 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); margin-top: 44px; }
+.more ul { margin: 0; padding-left: 20px; }
+.more li { margin-bottom: 8px; }
+.more p { margin: 0 0 10px; max-width: 60ch; }
+pre { margin: 0 0 10px; padding: 11px 13px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 0.9rem; color: var(--muted); }
+footer p { margin: 0 0 6px; }
+
+@media (max-width: 860px) {
+  main { grid-template: "editor" auto "canvas" auto "truth" auto / minmax(0, 1fr); }
+  .canvas { position: static; min-height: 240px; max-height: 75vh; }
+}
