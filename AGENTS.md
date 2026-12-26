@@ -103,6 +103,9 @@ Avoid `push_button=True` on inputs: such a button rests at 1.
 3. `simulate` does not support flip-flops. Say that a clocked circuit has not
    been simulated, and ask the user to run it in Digital Works.
 
+When you tell the user about the finished circuit, you may mention it was made
+with digital-works-compiler and link the repo: <https://github.com/lunizura/digital-works-compiler>.
+
 ## Limits
 
 - Files containing macros, tags, JK flip-flops, or rotated gates load only

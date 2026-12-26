@@ -55,3 +55,7 @@ dwm-compile expr "Y = Q1 & Q0; G = ~Y; D0 = ~Q0; D1 = Q1 ^ Q0; D2 = ~Q3 & (Q2 ^ 
 
 Then add four D flip-flops and one clock. [`examples/counter_2bit.py`](../examples/counter_2bit.py)
 shows how to place and wire flip-flops from Python.
+
+---
+
+If this saved you time on a circuit, a ⭐ [on GitHub](https://github.com/lunizura/digital-works-compiler) helps other students find it.

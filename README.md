@@ -18,6 +18,8 @@ pip install digital-works-compiler
 dwm-compile expr "SUM = A ^ B; CARRY = A & B" -o half_adder.dwm --truth-table
 ```
 
+If this saved you time on a circuit, a ⭐ [on GitHub](https://github.com/lunizura/digital-works-compiler) helps other students find it.
+
 ## Use it with AI
 
 **Coding agents** (Claude Code, Cursor, Codex, and others): point them at [`AGENTS.md`](https://github.com/lunizura/digital-works-compiler/blob/main/AGENTS.md), which covers equations, flip-flops, layout, and checks.
